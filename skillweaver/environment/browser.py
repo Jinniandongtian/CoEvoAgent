@@ -22,6 +22,9 @@ def unique_id():
 scount = 0
 
 
+_DUMMY_SCREENSHOT = PIL.Image.new("RGB", (1, 1))
+
+
 class Browser:
     def __init__(
         self,
@@ -29,6 +32,9 @@ class Browser:
         context: BrowserContext,
         active_page: Page,
         screen_size: tuple[int, int],
+        *,
+        owns_browser: bool = True,
+        skip_screenshots: bool = False,
     ):
         """
         Use the `make_browser` helper method instead.
@@ -41,6 +47,8 @@ class Browser:
         self.dialog = None
         self.cdp_sessions = {}
         self.screen_size = screen_size
+        self.owns_browser = owns_browser
+        self.skip_screenshots = skip_screenshots
 
     async def _get_dom(self, page: Page):
         if page not in self.cdp_sessions:
@@ -60,6 +68,8 @@ class Browser:
 
     async def _screenshot(self, page: Page) -> tuple[PIL.Image.Image, PIL.Image.Image]:
         global scount
+        if self.skip_screenshots:
+            return (_DUMMY_SCREENSHOT, _DUMMY_SCREENSHOT)
         assert (
             self.dialog is None
         ), "Cannot take any action while a dialog is open (action: screenshot)."
@@ -116,7 +126,9 @@ class Browser:
     async def close(self):
         await self.active_page.close()
         await self.context.close()
-        await self.playwright_browser.close()
+        if self.owns_browser:
+            await self.playwright_browser.close()
+        self.temp_dir.cleanup()
 
 
 async def make_browser(
@@ -132,20 +144,27 @@ async def make_browser(
     video_dir=None,
     navigation_timeout=16000,
     timeout=5000,
+    shared_browser: PlaywrightBrowser | None = None,
+    skip_screenshots: bool = False,
 ):
-    browser = await playwright.chromium.launch(
-        traces_dir=None,
-        headless=headless,
-        args=[
-            "--incognito",
-            "--disable-blink-features=AutomationControlled",
-            "--ignore-certificate-errors",
-            "--disable-features=CrossSiteDocumentBlockingAlways,CrossSiteDocumentBlockingIfIsolating",
-            *args,
-        ],
-        chromium_sandbox=True if not os.getenv("DOCKER") else False,
-        ignore_default_args=["--hide-scrollbars"],
-    )
+    owns_browser = shared_browser is None
+    if shared_browser is None:
+        browser = await playwright.chromium.launch(
+            executable_path=os.getenv("SW_BROWSER_EXECUTABLE") or None,
+            traces_dir=None,
+            headless=headless,
+            args=[
+                "--incognito",
+                "--disable-blink-features=AutomationControlled",
+                "--ignore-certificate-errors",
+                "--disable-features=CrossSiteDocumentBlockingAlways,CrossSiteDocumentBlockingIfIsolating",
+                *args,
+            ],
+            chromium_sandbox=True if not os.getenv("DOCKER") else False,
+            ignore_default_args=["--hide-scrollbars"],
+        )
+    else:
+        browser = shared_browser
     context = await browser.new_context(
         storage_state=storage_state,
         user_agent=USER_AGENT,
@@ -158,11 +177,23 @@ async def make_browser(
     context.set_default_timeout(timeout)
     context.set_default_navigation_timeout(navigation_timeout)
     # BUG in Playwright:
-    page = await context.new_page()
-    await page.goto(start_url)  # state_url
-    content = await page.content()
-    await aprint("went to", start_url)
-    return Browser(browser, context, page, screen_size=(height, width))
+    try:
+        page = await context.new_page()
+        await page.goto(start_url)  # state_url
+        await aprint("went to", start_url)
+    except BaseException:
+        await context.close()
+        if owns_browser:
+            await browser.close()
+        raise
+    return Browser(
+        browser,
+        context,
+        page,
+        screen_size=(height, width),
+        owns_browser=owns_browser,
+        skip_screenshots=skip_screenshots,
+    )
 
 
 async def make_browsers(
@@ -180,6 +211,7 @@ async def make_browsers(
     timeout=5000,
 ):
     browser = await playwright.chromium.launch(
+        executable_path=os.getenv("SW_BROWSER_EXECUTABLE") or None,
         traces_dir=None,
         headless=headless,
         args=[

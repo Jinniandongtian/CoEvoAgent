@@ -338,6 +338,7 @@ class ToolDispatcher:
                         {
                             "index": index,
                             "skill_name": name,
+                            "arguments": values,
                             "result": result,
                             "receipt_class": outcome,
                         }

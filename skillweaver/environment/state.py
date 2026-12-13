@@ -57,7 +57,8 @@ class State:
         return string
 
     def save(self, out_dir: str, prefix: str):
-        self.screenshot.save(f"{out_dir}/{prefix}_screenshot.png")
+        if self.screenshot is not None and getattr(self.screenshot, "size", None) != (1, 1):
+            self.screenshot.save(f"{out_dir}/{prefix}_screenshot.png")
 
         with open(f"{out_dir}/{prefix}_dom.json", "w") as f:
             json.dump(self.dom, f)

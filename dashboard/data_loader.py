@@ -7,12 +7,14 @@
 from __future__ import annotations
 
 import ast
+import difflib
 import json
 from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LOGS_DIR = PROJECT_ROOT / "logs"
+RL_REPORTS_DIR = PROJECT_ROOT / "deployment_reports"
 TASKS_PATH = PROJECT_ROOT / "mock_ops_admin" / "tasks.json"
 
 # 统一特性注册表：顶部徽章悬停气泡 + “演化时间线”版本改动对比卡均由此处驱动
@@ -94,11 +96,19 @@ def _read_json(path: Path, default: Any = None) -> Any:
 
 
 def safe_resolve_log_path(rel_path: str) -> Path | None:
-    """严格校验相对路径位于 logs/ 目录内，防止路径穿越。"""
+    """严格校验相对路径位于 logs/ 或 deployment_reports/ 目录内，防止路径穿越。"""
     try:
+        roots = [LOGS_DIR.resolve()]
+        if RL_REPORTS_DIR.exists():
+            roots.append(RL_REPORTS_DIR.resolve())
+        if rel_path.startswith("deployment_reports/") and RL_REPORTS_DIR.exists():
+            sub = rel_path[len("deployment_reports/"):]
+            candidate = (RL_REPORTS_DIR / sub).resolve()
+            candidate.relative_to(RL_REPORTS_DIR.resolve())
+            if candidate.exists() and candidate.is_file():
+                return candidate
         candidate = (LOGS_DIR / rel_path).resolve()
-        logs_root = LOGS_DIR.resolve()
-        candidate.relative_to(logs_root)
+        candidate.relative_to(roots[0])
         if candidate.exists() and candidate.is_file():
             return candidate
     except Exception:
@@ -688,10 +698,16 @@ def list_eval_runs() -> list[dict[str, Any]]:
             {
                 "name": d.name,
                 "benchmark": summary.get("benchmark", "ops_admin"),
+                "split": summary.get("split", ""),
                 "dataset_source": summary.get("dataset_source", ""),
                 "kb_prefix": summary.get("kb_prefix"),
-                "lm_name": summary.get("lm_name", ""),
+                "lm_name": summary.get("lm_name") or summary.get("model_path", ""),
+                "adapter": summary.get("adapter", ""),
+                "precision": summary.get("precision", ""),
+                "execution_mode": summary.get("execution_mode", "codegen"),
                 "temperature": summary.get("temperature"),
+                "avg_items_opened": summary.get("avg_items_opened"),
+                "policy_output_errors": int(summary.get("policy_output_errors", 0)),
                 "ui_version": summary.get("ui_version", "v1"),
                 "retrieval_mode": summary.get("retrieval_mode", "llm"),
                 "allow_recovery": bool(summary.get("allow_recovery", False)),
@@ -720,3 +736,436 @@ def list_eval_runs() -> list[dict[str, Any]]:
             }
         )
     return evals
+
+
+# ==============================================================================
+# RL 训练与协同进化日志解析（logs/rl_* & deployment_reports/*）
+# ==============================================================================
+def _is_safe_single_name(name: str) -> bool:
+    return bool(name) and "/" not in name and "\\" not in name and ".." not in name and not name.startswith(".")
+
+
+def _resolve_rl_run_dir(run_name: str) -> tuple[str, Path] | None:
+    if not _is_safe_single_name(run_name):
+        return None
+    for source, base in (("logs", LOGS_DIR), ("deployment_reports", RL_REPORTS_DIR)):
+        if not base.exists():
+            continue
+        candidate = base / run_name
+        try:
+            if candidate.is_symlink() or candidate.resolve().parent != base.resolve():
+                continue
+        except Exception:
+            continue
+        if candidate.is_dir() and (
+            (candidate / "run_config.json").exists()
+            or any(candidate.glob("round_*/metrics.json"))
+        ):
+            return source, candidate
+    return None
+
+
+def _iter_rl_run_dirs() -> list[tuple[str, Path]]:
+    found: list[tuple[str, Path]] = []
+    for source, base in (("logs", LOGS_DIR), ("deployment_reports", RL_REPORTS_DIR)):
+        if not base.exists():
+            continue
+        for d in sorted(base.iterdir(), key=lambda p: p.name):
+            if not d.is_dir() or d.is_symlink() or d.name.startswith("."):
+                continue
+            if (d / "run_config.json").exists() or any(d.glob("round_*/metrics.json")):
+                found.append((source, d))
+    return found
+
+
+def _collect_round_metrics(run_dir: Path) -> list[dict[str, Any]]:
+    rounds: list[dict[str, Any]] = []
+    outer = (run_dir / 'curriculum_bandit.json').exists()
+    feedback = {int(r['round']): r for r in (_read_json(run_dir / 'feedback_rounds.json', default=[]) or [])}
+    for rd in sorted(run_dir.glob("round_*"), key=lambda p: p.name):
+        if not rd.is_dir():
+            continue
+        m = _read_json(rd / "metrics.json", default=None)
+        if not isinstance(m, dict):
+            continue
+        updates = m.get("updates") or []
+        last_upd = updates[-1] if updates and isinstance(updates[-1], dict) else {}
+        groups = int(m['groups']) if m.get('groups') is not None else None
+        inf_groups = int(m['informative_groups']) if m.get('informative_groups') is not None else None
+        row = feedback.get(int(m.get('round') or 0), {})
+        skipped = outer and bool(row.get('short_circuited') or m.get('evaluation_status') == 'skipped_no_change')
+        reward = m.get('mean_reward')
+        if outer and row:
+            reward = None if skipped else row.get('after_mean_reward') if row.get('accepted') else row.get('before_mean_reward')
+        exclusion = ('no_skill_change' if skipped or row.get('kb_changed') is False else
+                     'not_committed' if outer and row.get('accepted') is not True else
+                     'missing_reward' if reward is None else None)
+        rounds.append(
+            {
+                "round": int(m.get("round") or 0),
+                "round_dir": rd.name,
+                "trajectories": 0 if skipped else int(m.get("trajectories") or 0),
+                "mean_reward": float(reward) if reward is not None else None,
+                "evaluation_status": 'skipped_no_change' if skipped else m.get('evaluation_status', 'evaluated'),
+                "informative_groups": None if outer else inf_groups,
+                "groups": None if outer else groups,
+                "informative_rate": round(inf_groups / groups, 4) if not outer and groups and groups > 0 and inf_groups is not None else None,
+                "chart_exclusion_reason": exclusion,
+                "optimizer_steps": int(m.get("optimizer_steps") or len(updates)),
+                "loss": float(last_upd.get("loss") or 0.0),
+                "kl": None if outer else float(last_upd.get("kl") or 0.0),
+                "grad_norm": None if outer else float(last_upd.get("grad_norm") or 0.0),
+                "action_tokens": sum(int(u.get("action_tokens") or 0) for u in updates if isinstance(u, dict)),
+                "elapsed_seconds": round(float(m.get("elapsed_seconds") or 0.0), 2),
+                "peak_allocated_gib": round(float(m.get("peak_allocated_gib") or 0.0), 2),
+                "peak_reserved_gib": round(float(m.get("peak_reserved_gib") or 0.0), 2),
+                "has_rollouts": (rd / "rollouts.json").exists(),
+            }
+        )
+    rounds.sort(key=lambda r: r["round"])
+    return rounds
+
+
+def _find_matching_rl_evals(run_name: str, kb_sha256: str = "", run_config=None) -> list[dict[str, Any]]:
+    """收集相关的冻结评测（Base + 各轮 Adapter Checkpoint，含同 run 下 final_evaluation），严格校验 provenance。"""
+    if not LOGS_DIR.exists():
+        return []
+    matched: list[dict[str, Any]] = []
+    candidates: list[tuple[str, Path]] = []
+    for d in sorted(LOGS_DIR.iterdir(), key=lambda p: p.name):
+        if not d.is_dir() or d.name.startswith("."):
+            continue
+        if (d / "summary.json").exists():
+            candidates.append((d.name, d / "summary.json"))
+        if d.name == run_name and (d / "final_evaluation").is_dir():
+            for sub in sorted((d / "final_evaluation").iterdir(), key=lambda p: p.name):
+                if sub.is_dir() and (sub / "summary.json").exists():
+                    candidates.append((f"{run_name}/final_evaluation/{sub.name}", sub / "summary.json"))
+
+    for entry_name, sum_path in candidates:
+        s = _read_json(sum_path, default=None)
+        if not isinstance(s, dict) or "details" not in s:
+            continue
+        adapter = str(s.get("adapter") or "")
+        cfg = run_config or {}
+        # Historical results remain available in the experiment table, but cannot
+        # be silently merged into a v2 training curve without exact provenance.
+        if (not cfg.get("run_id") or not cfg.get("evaluation_contract")
+            or s.get("source_run_id") != cfg["run_id"]
+            or s.get("evaluation_contract") != cfg["evaluation_contract"]):
+            continue
+        details = s.get("details") or []
+        n = max(1, len(details))
+        early_quits = sum(
+            1
+            for row in details
+            if not row.get("purchased_asin") and int(row.get("items_opened") or 0) <= 1 and not row.get("error_type")
+        )
+        # 提取轮次标签（Base=0, round_004=4）
+        round_num = 0
+        if "round_" in adapter:
+            try:
+                part = adapter.split("round_", 1)[1].split("/", 1)[0]
+                round_num = int(part)
+            except Exception:
+                round_num = 0
+        matched.append(
+            {
+                "name": entry_name,
+                "label": f"GRPO R{round_num}" if round_num > 0 else ("Adapter" if adapter else "Base 7B"),
+                "round": round_num,
+                "adapter": adapter,
+                "split": s.get("split", "test"),
+                "num_tasks": int(s.get("num_tasks") or len(details)),
+                "avg_reward": float(s.get("avg_reward") or 0.0),
+                "success_rate": float(s.get("success_rate") or 0.0),
+                "bought_count": int(s.get("bought_count") or sum(1 for r in details if r.get("purchased_asin"))),
+                "avg_r_type": float(s.get("avg_r_type") or 0.0),
+                "avg_r_att": float(s.get("avg_r_att") or 0.0),
+                "avg_r_opt": float(s.get("avg_r_opt") or 0.0),
+                "avg_r_price": float(s.get("avg_r_price") or 0.0),
+                "avg_steps": float(s.get("avg_steps") or 0.0),
+                "avg_time_s": float(s.get("avg_time_s") or 0.0),
+                "avg_items_opened": float(s.get("avg_items_opened") or 0.0),
+                "early_quit_rate": round(early_quits / n, 4),
+                "total_validation_failures": int(s.get("total_validation_failures") or 0),
+                "policy_output_errors": int(s.get("policy_output_errors") or 0),
+            }
+        )
+    matched.sort(key=lambda x: (x["round"], x["name"]))
+    return matched
+
+
+def _pipeline_labels(base):
+    labels = {}
+    for cfg in sorted(base.glob("rl_*/pipeline_config.json")):
+        if cfg.parent.is_symlink():
+            continue
+        identity = (_read_json(cfg, default={}) or {}).get("identity") or {}
+        outer = Path(identity.get("outer_run") or "").name
+        if outer:
+            labels[outer] = cfg.parent.name + " · 外层探索"
+            labels[cfg.parent.name + "_grpo"] = cfg.parent.name + " · 内层训练"
+    return labels
+
+
+def list_rl_runs() -> list[dict[str, Any]]:
+    runs: list[dict[str, Any]] = []
+    labels = {}
+    for source, d in _iter_rl_run_dirs():
+        if source not in labels:
+            labels[source] = _pipeline_labels(d.parent)
+        cfg = _read_json(d / "run_config.json", default={}) or {}
+        rounds = _collect_round_metrics(d)
+        latest = rounds[-1] if rounds else {}
+        inner_cfg = cfg.get("config") or {}
+        progress = _read_json(d / "progress.json", default={}) or _read_json(d / "status.json", default={}) or {}
+        mtime = max((f.stat().st_mtime for f in (d/"status.json", d/"progress.json", d/"feedback_rounds.json", d/"run_config.json") if f.exists()), default=d.stat().st_mtime)
+        for rd in d.glob("round_*/metrics.json"):
+            try:
+                mtime = max(mtime, rd.stat().st_mtime)
+            except OSError:
+                pass
+        runs.append(
+            {
+                "name": d.name,
+                "pipeline_label": labels[source].get(d.name),
+                "phase": progress.get("phase"),
+                "active_round": progress.get("round"),
+                "source": source,
+                "model": inner_cfg.get("model") or "Qwen/Qwen2.5-Coder-7B-Instruct",
+                "protocol": cfg.get("protocol", "multi_turn_grpo"),
+                "smoke": bool(cfg.get("smoke", False)),
+                "rounds_completed": len(rounds),
+                "total_rounds": int((cfg.get("schedule") or {}).get("total_rounds") or len((cfg.get("schedule") or {}).get("rounds") or []) or inner_cfg.get("inner_rounds") or len(rounds)),
+                "latest_mean_reward": latest.get("mean_reward"),
+                "latest_informative_rate": latest.get("informative_rate"),
+                "latest_kl": latest.get("kl"),
+                "peak_allocated_gib": max((r["peak_allocated_gib"] for r in rounds), default=0.0),
+                "kb_sha256": cfg.get("kb_sha256", ""),
+                "manifest_sha256": cfg.get("manifest_sha256", ""),
+                "split_counts": inner_cfg.get("split_targets") or {},
+                "has_curriculum_bandit": (d / "curriculum_bandit.json").exists(),
+                "_sort_mtime": mtime,
+            }
+        )
+    # 优先展示非 smoke 正式实验；同类按最新更新时间倒序，避免默认选中旧的失败 smoke 实验
+    runs.sort(key=lambda r: (0 if not r["smoke"] else 1, -r["_sort_mtime"], r["name"]))
+    for r in runs:
+        r.pop("_sort_mtime", None)
+    return runs
+
+
+def _outer_functions(prefix: Path) -> dict[str, tuple[str, str]] | None:
+    path = Path(str(prefix) + "_code.py")
+    try:
+        code = path.read_text(encoding="utf-8")
+        tree = ast.parse(code)
+    except (OSError, SyntaxError):
+        return None
+    result = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            source = ast.get_source_segment(code, node) or ""
+            if ast.get_docstring(node, clean=False) is not None:
+                node.body = node.body[1:]
+            result[node.name] = (source, ast.dump(node, include_attributes=False))
+    return result
+
+
+def _outer_skill_diff(before: Path, after: Path) -> dict[str, Any]:
+    old, new = _outer_functions(before), _outer_functions(after)
+    if old is None or new is None:
+        return {"available": False, "items": []}
+    items = []
+    for name in sorted(old.keys() | new.keys()):
+        a, b = old.get(name), new.get(name)
+        if a == b:
+            continue
+        kind = "added" if a is None else "removed" if b is None else "documentation" if a[1] == b[1] else "implementation"
+        diff = "\n".join(difflib.unified_diff(
+            (a[0] if a else "").splitlines(), (b[0] if b else "").splitlines(),
+            fromfile=name + " before", tofile=name + " after", n=3))
+        items.append({"name": name, "kind": kind, "diff": diff})
+    return {"available": True, "items": items}
+
+
+def _outer_change_history(directory: Path, feedback: list, progress: dict) -> tuple[list, dict | None]:
+    baseline = directory / "kb_initial" / "kb_post"
+    history = []
+    for row in feedback:
+        rd = directory / f"round_{int(row['round']):03d}"
+        snapshots = sorted((rd / "sandbox_explore").glob("iter_*/kb_post_code.py"),
+                           key=lambda p: int(p.parent.name.split('_')[-1]))
+        candidate = Path(str(snapshots[-1])[:-8]) if snapshots else rd / "kb_committed" / "kb_post"
+        changes = _outer_skill_diff(baseline, candidate)
+        results = [_read_json(p, default=None) for p in (rd / "eval_after").glob("*/eval_result.json")]
+        if results and len(results) == len(row.get("feedback_task_ids") or []) and all(
+                isinstance(r, dict) and isinstance(r.get("tool_usage"), dict) for r in results):
+            for item in changes["items"]:
+                item["calls"] = sum(r["tool_usage"].get(item["name"], 0) for r in results)
+        history.append({**row, "skill_changes": changes})
+        if row.get("accepted"):
+            baseline = rd / "kb_committed" / "kb_post"
+    pending = None
+    round_id = progress.get("round")
+    if round_id and round_id not in {r["round"] for r in feedback}:
+        snapshots = sorted((directory / f"round_{int(round_id):03d}" / "sandbox_explore").glob("iter_*/kb_post_code.py"),
+                           key=lambda p: int(p.parent.name.split('_')[-1]))
+        if snapshots:
+            pending = {"round": round_id, "skill_changes": _outer_skill_diff(baseline, Path(str(snapshots[-1])[:-8]))}
+    return history, pending
+
+
+def load_rl_run(run_name: str) -> dict[str, Any] | None:
+    resolved = _resolve_rl_run_dir(run_name)
+    if resolved is None:
+        return None
+    source, d = resolved
+    cfg = _read_json(d / "run_config.json", default={}) or {}
+    rounds = _collect_round_metrics(d)
+    kb_sha = str(cfg.get("kb_sha256") or "")
+    eval_checkpoints = _find_matching_rl_evals(run_name, kb_sha256=kb_sha, run_config=cfg)
+    curriculum_bandit = _read_json(d / "curriculum_bandit.json", default=None)
+    feedback_rounds = _read_json(d / "feedback_rounds.json", default=None)
+    progress = _read_json(d / "progress.json", default={}) or {}
+    feedback_rounds, pending = _outer_change_history(d, feedback_rounds or [], progress)
+    errors = list(d.glob("round_*/sandbox_explore/iter_*/error.txt"))
+    return {
+        "name": d.name,
+        "source": source,
+        "run_config": cfg,
+        "rounds": rounds,
+        "chart_rounds": [r for r in rounds if r['chart_exclusion_reason'] is None],
+        "eval_checkpoints": eval_checkpoints,
+        "curriculum_bandit": curriculum_bandit,
+        "feedback_rounds": feedback_rounds,
+        "pending_skill_changes": pending,
+        "progress": progress,
+        "exploration_error_count": len(errors),
+        "local_log_updated_at": max((f.stat().st_mtime for f in
+            [d / 'progress.json', d / 'feedback_rounds.json'] if f.exists()), default=d.stat().st_mtime),
+    }
+
+
+def load_rl_round_groups(run_name: str, round_id: int) -> dict[str, Any] | None:
+    resolved = _resolve_rl_run_dir(run_name)
+    if resolved is None:
+        return None
+    source, d = resolved
+    rd = d / f"round_{round_id:03d}"
+    rollouts = _read_json(rd / "rollouts.json", default=None)
+    if not isinstance(rollouts, list):
+        return None
+    groups_map: dict[str, list[dict[str, Any]]] = {}
+    sample_counter: dict[str, int] = {}
+    for item in rollouts:
+        if not isinstance(item, dict):
+            continue
+        tid = str(item.get("task_id") or "")
+        s_idx = sample_counter.get(tid, 0)
+        sample_counter[tid] = s_idx + 1
+        steps_list = item.get("steps") or []
+        action_tokens = sum(len(st.get("completion_ids") or []) for st in steps_list if isinstance(st, dict))
+        groups_map.setdefault(tid, []).append(
+            {
+                "task_id": tid,
+                "sample": s_idx,
+                "reward": float(item.get("reward") or 0.0),
+                "advantage": float(item.get("advantage") or 0.0),
+                "decision_steps": int(item.get("decision_steps") or len(steps_list)),
+                "action_tokens": action_tokens,
+                "invalid_action": item.get("invalid_action"),
+                "reward_breakdown": item.get("reward_breakdown") or {},
+            }
+        )
+    groups = []
+    for tid, samples in groups_map.items():
+        rewards = [s["reward"] for s in samples]
+        groups.append(
+            {
+                "task_id": tid,
+                "informative": len(set(rewards)) > 1,
+                "mean_reward": round(sum(rewards) / max(1, len(rewards)), 4),
+                "max_reward": max(rewards, default=0.0),
+                "min_reward": min(rewards, default=0.0),
+                "samples": samples,
+            }
+        )
+    return {"run_name": run_name, "source": source, "round": round_id, "groups": groups}
+
+
+def load_rl_rollout_detail(
+    run_name: str, round_id: int, task_id: str, sample: int
+) -> dict[str, Any] | None:
+    resolved = _resolve_rl_run_dir(run_name)
+    if resolved is None or not _is_safe_single_name(task_id):
+        return None
+    source, d = resolved
+    rd = d / f"round_{round_id:03d}"
+    rollouts = _read_json(rd / "rollouts.json", default=None)
+    if not isinstance(rollouts, list):
+        return None
+
+    matched_item = None
+    seen = 0
+    for item in rollouts:
+        if isinstance(item, dict) and item.get("task_id") == task_id:
+            if seen == sample:
+                matched_item = item
+                break
+            seen += 1
+    if matched_item is None:
+        return None
+
+    turns = []
+    for idx, st in enumerate(matched_item.get("steps") or []):
+        if not isinstance(st, dict):
+            continue
+        turns.append(
+            {
+                "step": idx,
+                "raw_output": st.get("raw_output") or "",
+                "prompt_tokens": len(st.get("prompt_ids") or []),
+                "action_tokens": len(st.get("completion_ids") or []),
+                "truncated": bool(st.get("truncated", False)),
+            }
+        )
+
+    # 若本地已同步对应浏览器轨迹截图/动作，附带回来供可视化
+    traj_rel = f"{'deployment_reports/' if source == 'deployment_reports' else ''}{run_name}/round_{round_id:03d}/{task_id}_{sample}"
+    traj_dir = rd / f"{task_id}_{sample}"
+    attempt = matched_item.get("attempt")
+    if type(attempt) is int and 0 <= attempt <= 100:
+        traj_dir = traj_dir / f"attempt_{attempt}"
+        traj_rel += f"/attempt_{attempt}"
+    browser_steps = []
+    if traj_dir.is_dir():
+        idx = 0
+        while (traj_dir / f"{idx:03d}_action.json").exists():
+            act = _read_json(traj_dir / f"{idx:03d}_action.json", default={}) or {}
+            img_after = traj_dir / f"{idx + 1:03d}_state_screenshot.png"
+            browser_steps.append(
+                {
+                    "step": idx,
+                    "python_code": act.get("python_code") or "",
+                    "tool_calls": act.get("tool_calls") or [],
+                    "output": (act.get("result") or {}).get("output"),
+                    "exception": (act.get("result") or {}).get("exception"),
+                    "screenshot_after": f"{traj_rel}/{img_after.name}" if img_after.exists() else None,
+                }
+            )
+            idx += 1
+
+    return {
+        "run_name": run_name,
+        "round": round_id,
+        "task_id": task_id,
+        "sample": sample,
+        "reward": float(matched_item.get("reward") or 0.0),
+        "advantage": float(matched_item.get("advantage") or 0.0),
+        "invalid_action": matched_item.get("invalid_action"),
+        "reward_breakdown": matched_item.get("reward_breakdown") or {},
+        "turns": turns,
+        "browser_steps": browser_steps,
+    }

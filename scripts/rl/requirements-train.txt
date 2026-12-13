@@ -1,0 +1,15 @@
+# Frozen integration baseline; custom multi-turn GRPO uses torch + PEFT directly.
+torch==2.1.2+cu118
+transformers==4.51.3
+peft==0.15.2
+trl==0.17.0
+accelerate==1.6.0
+bitsandbytes==0.45.5
+huggingface-hub==0.30.2
+modelscope==1.25.0
+numpy==1.26.4
+# Keep Python 3.10 / evaluate integration on a tested dataset stack.
+datasets==3.6.0
+pyarrow==19.0.1
+# System httpx also remains visible in the shared-PyTorch venv.
+httpcore==1.0.9

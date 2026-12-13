@@ -7,7 +7,11 @@ from typing_extensions import OrderedDict
 
 
 def _schemify_annotation(annotation: ast.expr) -> dict:
-    # Disallow `param: dict` annotations.
+    if (isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr)
+            and isinstance(annotation.right, ast.Constant) and annotation.right.value is None):
+        inner = _schemify_annotation(annotation.left)
+        if inner.get("type") == "object":
+            return {"anyOf": [inner, {"type": "null"}]}
     if isinstance(annotation, ast.Name):
         mapping = {
             "str": {"type": "string"},
@@ -34,8 +38,11 @@ def _schemify_annotation(annotation: ast.expr) -> dict:
                 "type": "string",
                 "enum": [el.value for el in annotation.slice.elts],  # type: ignore
             }
-        # elif annotation.value.id.lower() == "dict":
-        #     return {"type": "object"}
+        elif annotation.value.id == "dict" and isinstance(annotation.slice, ast.Tuple):
+            if len(annotation.slice.elts) == 2 and all(
+                isinstance(t, ast.Name) and t.id == "str" for t in annotation.slice.elts
+            ):
+                return {"type": "object", "additionalProperties": {"type": "string"}}
 
     raise ValueError(f"Unsupported annotation: {astor.to_source(annotation)}")
 

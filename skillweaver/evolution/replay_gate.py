@@ -53,6 +53,7 @@ class ReplayCaseResult:
     post_check_msg: str = ""
     latency_ms: float = 0.0
     pruned_as_stale: bool = False
+    comparison: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -68,7 +69,13 @@ class ReplayGateReport:
     pruned_regression_cases: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
+        comparisons = [c.comparison for c in self.case_results if c.comparison]
         return {
+            "one_call_replay": {
+                "cases": len(comparisons),
+                **{f"{side}_success_rate": sum(c[f"{side}_success"] for c in comparisons) / len(comparisons)
+                   for side in ("candidate", "baseline")},
+            } if comparisons else None,
             "skill_name": self.skill_name,
             "version": self.version,
             "passed": self.passed,
@@ -391,16 +398,18 @@ class ReplayGate:
                 if isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef))
             }
             for idx, novelty_case in enumerate(novelty_cases):
+                comparison = {}
                 try:
                     validate_capability_case(novelty_case, old_sources)
                     passed, message, preview = await compare_capability(
-                        executor, full_module_source, old_module, skill_name, novelty_case
+                        executor, full_module_source, old_module, skill_name, novelty_case, metrics=comparison
                     )
                 except (ValueError, TypeError, KeyError, SyntaxError) as exc:
                     passed, message, preview = False, f"Invalid novelty verification case: {exc}", ""
                 case_results.append(ReplayCaseResult(
                     case_name=f"novelty:{idx}", args=novelty_case.get("args", {}),
                     is_regression=False, passed=passed, return_preview=preview, post_check_msg=message,
+                    comparison=comparison,
                 ))
                 if not passed and not first_failure_reason:
                     first_failure_reason = message

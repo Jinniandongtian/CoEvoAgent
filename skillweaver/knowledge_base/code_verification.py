@@ -7,6 +7,7 @@ from skillweaver.knowledge_base.skill_card import (
     check_single_responsibility,
     extract_skill_dependencies,
     infer_skill_layer,
+    layer_conflict,
     topological_sort_skills,
 )
 
@@ -56,7 +57,7 @@ def _check_params(fn: ast.AsyncFunctionDef) -> list[str]:
         generate_schema(fn)
     except ValueError as e:
         violations.append(
-            f"{fn.name}: Only `str`, `int`, `float`, `bool`, and `list[...]` annotations are permitted. Received invalid annotation: {e}"
+            f"{fn.name}: Only `str`, `int`, `float`, `bool`, `list[...]`, and `dict[str, str]` annotations are permitted. Received invalid annotation: {e}"
         )
 
     for p in fn.args.args:
@@ -239,7 +240,11 @@ def check_code(
             is_page_local_atomic = layer == "atomic" and (
                 s.name.startswith(ATOMIC_PREFIX) or bool(_EXPLICIT_ATOMIC_DOC_RE.search(doc))
             )
-            if not is_page_local_atomic and not _has_goto_in_call_chain(
+            if conflict := layer_conflict(s, all_known_names):
+                violations.append(conflict)
+            local_workflow = (layer == "composite" and all_fn_deps[s.name]
+                              and re.search(r"(?im)^\s*preconditions?\s*[:：][ \t]*\S", doc))
+            if not (is_page_local_atomic or local_workflow) and not _has_goto_in_call_chain(
                 s.name, all_fn_sources, all_fn_deps
             ):
                 violations.append(

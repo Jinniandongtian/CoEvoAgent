@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SkillWeaver 可观测与控制面板 v1</title>
+  <title>CoEvoAgent 可观测与控制面板 v1</title>
   <script>
     // 在首帧渲染前应用主题，避免深色/浅色闪烁
     (function () {
@@ -100,6 +100,7 @@
     .bar-wrap { width: 110px; height: 8px; background: var(--bar-track); border-radius: 999px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
     .bar-fill { height: 100%; background: var(--accent); border-radius: 999px; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .grid-2 > * { min-width: 0; }
     @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
     .drawer-mask { position: fixed; inset: 0; background: var(--mask); display: none; justify-content: flex-end; z-index: 50; }
     .drawer-mask.open { display: flex; }
@@ -117,7 +118,7 @@
 <body>
 <header>
   <div class="brand">
-    <span>SkillWeaver Control Center</span>
+    <span>CoEvoAgent Control Center</span>
     <span class="tag">v1 · Observability + Ops</span>
   </div>
   <div class="tabs">
@@ -125,6 +126,7 @@
     <button class="tab-btn" onclick="switchTab('evolution', this)">2. 演化时间线</button>
     <button class="tab-btn" onclick="switchTab('eval', this)">3. 任务与消融对比</button>
     <button class="tab-btn" onclick="switchTab('control', this)">4. 实时控制台</button>
+    <button class="tab-btn" onclick="switchTab('rl', this)">5. RL 实验与协同进化</button>
   </div>
   <div class="header-actions">
     <button id="themeToggle" class="theme-toggle" onclick="toggleTheme()" title="切换浅色 / 深色主题">
@@ -386,6 +388,71 @@
       </div>
     </div>
   </section>
+
+  <!-- TAB 5: RL 实验与协同进化 -->
+  <section id="tab-rl" class="section">
+    <div class="toolbar" style="justify-content:space-between; flex-wrap:wrap; gap:10px;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <label class="muted">当前 RL 实验：</label>
+        <select id="rlRunSelect" onchange="loadSelectedRlRun()"></select>
+        <button class="btn secondary sm" onclick="selectLatestRlRun()">查看最新实验</button>
+        <label class="muted" for="rlRemoteServerSelect">日志来源：</label>
+        <select id="rlRemoteServerSelect" onchange="saveRlRemoteServer()">
+          <option value="youyun">优云机器</option>
+          <option value="autodl">AutoDL 机器</option>
+        </select>
+        <button id="btnSyncRl" class="btn secondary sm" onclick="syncRemoteRl()">同步所选机器日志</button>
+        <span id="rlSyncStatus" class="muted"></span>
+      </div>
+      <div id="rlAuditBadges" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+    </div>
+
+    <div id="rlKpiGrid" class="kpi-grid"></div>
+
+    <div class="grid-2" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:14px; margin-bottom:14px;">
+      <div class="card">
+        <h3><span id="rlRewardChartTitle">GRPO 训练收益与信息组率（Mean Reward &amp; Informative Rate）</span></h3>
+        <div id="rlRewardChartNote" class="muted"></div>
+        <div id="rlChartReward" style="min-height:210px;"></div>
+      </div>
+      <div class="card">
+        <h3><span>策略稳定性监控（KL Divergence &amp; Grad Norm）</span></h3>
+        <div id="rlChartStability" style="min-height:210px;"></div>
+      </div>
+    </div>
+
+    <div class="grid-2" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:14px; margin-bottom:14px;">
+      <div class="card">
+        <h3><span>Base vs GRPO Checkpoint 冻结测试集对比</span></h3>
+        <div id="rlEvalCompareBox"></div>
+      </div>
+      <div class="card">
+        <h3><span>外层探索课程 Bandit（CurriculumBandit）状态</span></h3>
+        <div id="rlBanditBox"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>
+        <span>同题组内 GRPO Rollout 对照与轨迹回放</span>
+        <span style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <label class="muted">Round:</label>
+          <select id="rlRoundSelect" onchange="loadRlRoundGroups()"></select>
+          <label class="muted">Task:</label>
+          <select id="rlTaskSelect" onchange="renderRlGroupSamples()"></select>
+        </span>
+      </h3>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Sample</th><th>Reward</th><th>Advantage</th><th>Steps</th><th>Action Tokens</th><th>Breakdown (type/att/opt/price)</th><th>状态 / 操作</th></tr>
+          </thead>
+          <tbody id="rlSamplesBody"></tbody>
+        </table>
+      </div>
+      <div id="rlRolloutDetailBox" style="margin-top:12px; display:none;"></div>
+    </div>
+  </section>
 </main>
 
 <!-- 轨迹回放侧边抽屉 -->
@@ -435,6 +502,7 @@ function switchTab(name, btn) {
   if (name === 'skills' || name === 'evolution') { loadExploreRunsList(); }
   if (name === 'eval') { loadTasksAndEvals(); }
   if (name === 'control') { loadExploreRunsList(); loadAvailableModels(); loadTargetState(); pollJobStatus(); }
+  if (name === 'rl') { loadRlRunsList(); }
 }
 
 function onEvalBenchmarkChange() {
@@ -1144,6 +1212,329 @@ async function startEvalJob() {
 async function stopJob() {
   await fetchJson('/api/jobs/stop', { method: 'POST' });
   await pollJobStatus();
+}
+
+// ==============================================================================
+// TAB 5: RL 实验与协同进化可视化
+// ==============================================================================
+let rlRunsCache = [];
+let currentRlDetail = null;
+let currentRlRoundGroups = null;
+
+function _renderSvgLineChart(pointsList, seriesDefs, yMinFixed, yMaxFixed) {
+  if (!pointsList || !pointsList.length) {
+    return '<div class="muted" style="padding:24px;text-align:center;">暂无轮次数据</div>';
+  }
+  const W = 540, H = 195, padL = 46, padR = 16, padT = 18, padB = 28;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const allVals = [];
+  for (const s of seriesDefs) {
+    for (const p of pointsList) if (p[s.key] != null) allVals.push(Number(p[s.key]));
+  }
+  let yMin = yMinFixed !== null && yMinFixed !== undefined ? yMinFixed : Math.min(...allVals, 0);
+  const rawMax = Math.max(...allVals, 0);
+  let yMax = yMaxFixed !== null && yMaxFixed !== undefined ? yMaxFixed : (rawMax > 0 ? rawMax * 1.15 : 0.1);
+  if (yMax <= yMin) yMax = yMin + 0.1;
+  const span = yMax - yMin;
+  const yDec = span < 0.05 ? 4 : (span < 0.5 ? 3 : 2);
+
+  const xAt = (idx) => pointsList.length === 1 ? padL + plotW / 2 : padL + (idx / (pointsList.length - 1)) * plotW;
+  const yAt = (v) => padT + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
+
+  let grid = '';
+  for (let i = 0; i <= 4; i++) {
+    const val = yMin + (i / 4) * (yMax - yMin);
+    const y = yAt(val).toFixed(1);
+    grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="3,3" />`;
+    grid += `<text x="${padL - 6}" y="${Number(y) + 4}" text-anchor="end" font-size="10" fill="var(--muted)">${val.toFixed(yDec)}</text>`;
+  }
+  const xLabels = pointsList.map((p, i) =>
+    `<text x="${xAt(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="var(--muted)">R${p.round}</text>`
+  ).join('');
+
+  let paths = '';
+  for (const s of seriesDefs) {
+    let segment = [];
+    const flush = () => {
+      if (segment.length) paths += `<polyline fill="none" stroke="${s.color}" stroke-width="2.2" ${s.dashed ? 'stroke-dasharray="5,4"' : ''} points="${segment.join(' ')}" />`;
+      segment = [];
+    };
+    pointsList.forEach((p, i) => {
+      if (p[s.key] == null) { flush(); return; }
+      segment.push(`${xAt(i).toFixed(1)},${yAt(Number(p[s.key])).toFixed(1)}`);
+    });
+    flush();
+    for (let i = 0; i < pointsList.length; i++) {
+      if (pointsList[i][s.key] == null) continue;
+      const v = Number(pointsList[i][s.key]);
+      paths += `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="3.4" fill="${s.color}"><title>R${pointsList[i].round} ${s.label}: ${v.toFixed(4)}</title></circle>`;
+    }
+  }
+  const legend = seriesDefs.map(s =>
+    `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-size:12px;"><span style="width:10px;height:3px;background:${s.color};display:inline-block;"></span>${esc(s.label)}</span>`
+  ).join('');
+  return `<div>${legend}</div><svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;">${grid}${xLabels}${paths}</svg>`;
+}
+
+function renderOuterSkillChanges(changes) {
+  if (!changes?.available) return '<span class="muted">变更快照未同步，无法比较</span>';
+  if (!changes.items.length) return '<span class="muted">函数无变化</span>';
+  const labels = {added: '新增', removed: '移除', documentation: '说明修改', implementation: '代码修改'};
+  return changes.items.map(item => `<details style="margin:4px 0;">
+    <summary><span class="badge ${item.kind === 'added' ? 'b-green' : 'b-blue'}">${labels[item.kind] || esc(item.kind)}</span> ${esc(item.name)}</summary>
+    <pre class="code" style="max-height:320px;max-width:650px;overflow:auto;white-space:pre-wrap;">${esc(item.diff)}</pre>
+  </details>`).join('');
+}
+
+async function selectLatestRlRun() {
+  if (!rlRunsCache.length) return;
+  document.getElementById('rlRunSelect').value = rlRunsCache[0].name;
+  await loadSelectedRlRun();
+}
+
+async function loadRlRunsList(selectLatest = false) {
+  try {
+    const data = await fetchJson('/api/rl/runs');
+    rlRunsCache = data.runs || [];
+    const sel = document.getElementById('rlRunSelect');
+    const prev = sel.value;
+    if (!rlRunsCache.length) {
+      sel.innerHTML = '<option value="">（暂无 RL 日志，点击右侧同步远程或运行训练）</option>';
+      document.getElementById('rlKpiGrid').innerHTML = '';
+      document.getElementById('rlChartReward').innerHTML = '<div class="muted">暂无数据</div>';
+      document.getElementById('rlChartStability').innerHTML = '<div class="muted">暂无数据</div>';
+      return;
+    }
+    sel.innerHTML = rlRunsCache.map(r =>
+      `<option value="${esc(r.name)}">${r.pipeline_label ? esc(r.pipeline_label) + " · " : ""}${esc(r.name)} (${r.rounds_completed}/${r.total_rounds} rounds${r.active_round && r.phase !== "complete" ? " · R" + Number(r.active_round) + " " + esc(r.phase) : ""}${r.smoke ? ' · smoke' : ''})</option>`
+    ).join('');
+    if (!selectLatest && prev && rlRunsCache.some(r => r.name === prev)) sel.value = prev;
+    await loadSelectedRlRun();
+  } catch (e) {
+    document.getElementById('rlSyncStatus').textContent = '加载失败: ' + e.message;
+  }
+}
+
+async function loadSelectedRlRun() {
+  const name = document.getElementById('rlRunSelect').value;
+  if (!name) return;
+  currentRlDetail = await fetchJson('/api/rl/runs/' + encodeURIComponent(name));
+  const cfg = currentRlDetail.run_config || {};
+  const rounds = currentRlDetail.rounds || [];
+  const chartRounds = currentRlDetail.chart_rounds || [];
+  const latest = chartRounds.length ? chartRounds[chartRounds.length - 1] : {};
+  const outer = !!currentRlDetail.curriculum_bandit;
+  document.getElementById('rlRewardChartTitle').textContent = outer
+    ? '已保留技能的反馈奖励（Mean Reward）'
+    : 'GRPO 训练收益与信息组率（Mean Reward & Informative Rate）';
+  document.getElementById('rlRewardChartNote').textContent = outer
+    ? `仅统计最终保留有效技能变更的轮次：${chartRounds.length} 轮；排除 ${rounds.length - chartRounds.length} 轮（无有效变更、未评估或已回滚）。原始轮号保留，全部结果见下方审计表。Informative 不适用于外层探索。`
+    : 'Informative = 奖励有差异的同题采样组数 / 总采样组数；缺失数据不计为 0。';
+  const splits = (cfg.config && cfg.config.split_targets) || {};
+  const splitStr = Object.keys(splits).length
+    ? `explore=${splits.train_explore || 0} / rl=${splits.train_rl || 0} / fb=${splits.train_feedback || 0} / test=${splits.test || 0}`
+    : 'N/A';
+
+  document.getElementById('rlAuditBadges').innerHTML = `
+    <span class="tag">${esc(cfg.protocol || 'multi_turn_grpo')}</span>
+    <span class="tag">KB: ${esc((cfg.kb_sha256 || '').slice(0, 8) || 'N/A')}</span>
+    <span class="tag">隔离: ${esc(splitStr)}</span>
+  `;
+
+  document.getElementById('rlKpiGrid').innerHTML = `
+    <div class="kpi"><div class="label">已完成轮次</div><div class="val">${rounds.length}</div></div>
+    <div class="kpi"><div class="label">${outer ? '最新有效轮 Mean Reward' : '最新 Mean Reward'}${latest.round ? ` · R${latest.round}` : ''}</div><div class="val">${latest.mean_reward != null ? Number(latest.mean_reward).toFixed(4) : '—'}</div></div>
+    <div class="kpi"><div class="label">Informative 组率</div><div class="val">${currentRlDetail.curriculum_bandit ? '不适用' : latest.informative_rate != null ? (latest.informative_rate * 100).toFixed(1) + '%' : '—'}</div></div>
+    <div class="kpi"><div class="label">最新 KL</div><div class="val">${currentRlDetail.curriculum_bandit ? '不适用' : latest.kl != null ? Number(latest.kl).toFixed(5) : '—'}</div></div>
+    <div class="kpi"><div class="label">峰值显存 (GiB)</div><div class="val">${Math.max(0, ...rounds.map(r => r.peak_allocated_gib || 0)).toFixed(2)}</div></div>
+  `;
+
+  document.getElementById('rlChartReward').innerHTML = _renderSvgLineChart(
+    chartRounds,
+    [
+      { key: 'mean_reward', label: 'Mean Reward', color: '#38bdf8' },
+      ...(!currentRlDetail.curriculum_bandit ? [{ key: 'informative_rate', label: 'Informative Rate', color: '#34d399', dashed: true }] : []),
+    ],
+    0, 1
+  );
+  document.getElementById('rlChartStability').innerHTML = currentRlDetail.curriculum_bandit ? '<div class="muted" style="padding:24px;">外层只更新技能库和课程选择，不执行梯度训练，KL、Grad Norm 和 Informative 不适用。无技能变更时跳过反馈评估，奖励曲线留空，不计作 0 分。</div>' : _renderSvgLineChart(
+    chartRounds,
+    [
+      { key: 'kl', label: 'KL Divergence', color: '#f59e0b' },
+      { key: 'grad_norm', label: 'Grad Norm', color: '#a78bfa', dashed: true },
+    ],
+    0, null
+  );
+
+  // Base vs GRPO Checkpoints 表
+  const evals = currentRlDetail.eval_checkpoints || [];
+  if (!evals.length) {
+    document.getElementById('rlEvalCompareBox').innerHTML = '<div class="muted" style="padding:16px;">暂无关联的冻结 test 评测结果（可在远程运行 scripts/rl/run_eval.sh 后点击同步）。</div>';
+  } else {
+    document.getElementById('rlEvalCompareBox').innerHTML = `<div class="table-scroll"><table style="font-size:12px;">
+      <thead><tr><th>Checkpoint</th><th>Reward</th><th>SR</th><th>type/att/opt/price</th><th>Opened</th><th>EarlyQuit</th><th>Steps</th></tr></thead>
+      <tbody>${evals.map(e => `<tr>
+        <td><b>${esc(e.label)}</b><div class="muted" style="font-size:11px;word-break:break-all;">${esc(e.name)}</div></td>
+        <td style="white-space:nowrap;"><b>${Number(e.avg_reward).toFixed(4)}</b></td>
+        <td style="white-space:nowrap;">${(Number(e.success_rate) * 100).toFixed(1)}%</td>
+        <td style="white-space:nowrap;">${Number(e.avg_r_type).toFixed(2)}/${Number(e.avg_r_att).toFixed(2)}/${Number(e.avg_r_opt).toFixed(2)}/${Number(e.avg_r_price).toFixed(2)}</td>
+        <td style="white-space:nowrap;">${Number(e.avg_items_opened).toFixed(2)}</td>
+        <td style="white-space:nowrap;">${(Number(e.early_quit_rate) * 100).toFixed(1)}%</td>
+        <td style="white-space:nowrap;">${Number(e.avg_steps).toFixed(2)}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }
+
+  // 外层 CurriculumBandit 状态（支持 DynamicCurriculumBandit 臂表 + 动态事件 + 配对轮次表）
+  const cb = currentRlDetail.curriculum_bandit;
+  const fbRounds = currentRlDetail.feedback_rounds || [];
+  if (!cb) {
+    document.getElementById('rlBanditBox').innerHTML = '<div class="muted" style="padding:16px;">当前为内层 GRPO 独立实验（未接入外层 CurriculumBandit 日志；运行 train_outer_webshop 后将自动展示动态臂缺口率、新臂孵化/休眠与配对反馈增益）。</div>';
+  } else {
+    const scores = cb.scores || {};
+    const armRows = Object.keys(scores).length
+      ? Object.values(scores).sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1) || (b.ucb_score - a.ucb_score))
+      : Object.entries(cb.arms || cb.weights || {}).map(([k, v]) => ({
+          arm_id: k, status: (v && v.status) || 'active', origin: (v && v.origin) || 'seed',
+          gap_rate: (v && v.gap_rate) || 0, pulls: 0, discounted_mean: 0, ucb_score: 0, description: (v && v.description) || ''
+        }));
+    const armTable = `<div class="table-scroll"><table style="font-size:12px;">
+      <thead><tr><th>探索臂 (Arm)</th><th>状态</th><th>缺口 Gap</th><th>拉动</th><th>折扣均益</th><th>UCB</th></tr></thead>
+      <tbody>${armRows.map(a => `<tr>
+        <td><b>${esc(a.arm_id)}</b> ${a.origin === 'dynamic' ? '<span class="badge b-purple">动态孵化</span>' : ''}<div class="muted" style="font-size:11px;">${esc(a.description || '')}</div></td>
+        <td><span class="badge ${a.status === 'active' ? 'b-green' : 'b-muted'}">${esc(a.status)}</span></td>
+        <td style="white-space:nowrap;">${(Number(a.gap_rate || 0) * 100).toFixed(1)}%</td>
+        <td style="white-space:nowrap;">${a.pulls || 0}</td>
+        <td style="white-space:nowrap;">${Number(a.discounted_mean || 0) >= 0 ? '+' : ''}${Number(a.discounted_mean || 0).toFixed(4)}</td>
+        <td style="white-space:nowrap;"><b>${Number(a.ucb_score || 0).toFixed(4)}</b></td>
+      </tr>`).join('')}</tbody></table></div>`;
+    const evs = (cb.events || []).slice(-6);
+    const evHtml = evs.length
+      ? `<div style="margin-top:10px;font-size:12px;"><b>动态臂演化事件：</b>${evs.map(ev =>
+          `<span class="badge ${ev.event === 'birth' ? 'b-purple' : (ev.event === 'reactivate' ? 'b-blue' : 'b-amber')}" style="margin-top:4px;">R${ev.round} ${esc(ev.event)}: ${esc(ev.arm)}</span>`
+        ).join('')}</div>`
+      : '';
+    const fbHtml = fbRounds.length
+      ? `<div style="margin-top:10px;"><b style="font-size:12px;">配对反馈准入记录 (${fbRounds.length} 轮)：</b><div class="table-scroll" style="margin-top:6px;"><table style="font-size:11px;">
+          <thead><tr><th>R</th><th>选中臂</th><th>候选技能变更（展开看差异）</th><th>Before→After</th><th>ΔR</th><th>决策</th></tr></thead>
+          <tbody>${fbRounds.slice(-8).map(fr => `<tr>
+            <td>R${fr.round}</td>
+            <td>${esc(fr.arm)}</td>
+            <td>${renderOuterSkillChanges(fr.skill_changes)}${(fr.skill_changes?.items || []).filter(i=>i.calls != null).map(i=>`<div class="muted">${esc(i.name)} 调用 ${i.calls} 次</div>`).join("")}${(fr.new_skills || []).length ? `<div class="muted">新增技能调用 ${fr.new_skill_calls || 0} 次</div>` : ''}</td>
+            <td style="white-space:nowrap;">${fr.before_mean_reward != null ? `${Number(fr.before_mean_reward).toFixed(4)}→${Number(fr.after_mean_reward).toFixed(4)}` : '—'}${fr.before_mean_reward != null ? `<div class="muted">${fr.admission?.stage === 'screen' ? '初筛' : '复核'} · ${fr.feedback_task_ids.length} 题</div>` : ''}</td>
+            <td style="white-space:nowrap;">${Number(fr.delta_reward || 0) >= 0 ? '+' : ''}${Number(fr.delta_reward || 0).toFixed(4)}</td>
+            <td><span class="badge ${fr.accepted ? 'b-green' : 'b-muted'}">${fr.accepted ? '已保留' : fr.kb_changed ? '已回滚' : '未产生有效变更'}</span></td>
+          </tr>`).join('')}</tbody></table></div></div>`
+      : '';
+    const progress = currentRlDetail.progress || {};
+    const phaseLabels = {student_probe: 'Qwen 同题诊断中', explore: '探索中', paired_feedback: '反馈对照中', complete: '已完成', failed: '运行失败', preflight: '启动检查', bootstrap: '初始诊断'};
+    const heading = `<div style="margin-bottom:12px;"><b>${esc(name)}</b> · ${esc(phaseLabels[progress.phase] || progress.phase || '状态未记录')}${progress.round ? ` · 第 ${progress.round}/${progress.total_rounds || '?'} 轮` : ''}
+      <div class="muted">日志更新时间：${currentRlDetail.local_log_updated_at ? new Date(currentRlDetail.local_log_updated_at * 1000).toLocaleString() : '未知'}；远程数据需点击“同步所选机器日志”。</div>
+      ${rlRunsCache[0]?.name !== name ? '<div class="badge b-amber">当前查看历史实验，可点击“查看最新实验”切换。</div>' : ''}
+      ${currentRlDetail.exploration_error_count ? `<div class="badge b-amber">发现 ${currentRlDetail.exploration_error_count} 条探索异常记录；“无变更”不等于候选全部无收益。</div>` : ''}</div>`;
+    const pending = currentRlDetail.pending_skill_changes;
+    const pendingHtml = pending ? `<div class="card" style="margin-top:12px;"><b>第 ${pending.round} 轮沙盒候选 · 待反馈验证，尚未正式保留</b>${renderOuterSkillChanges(pending.skill_changes)}</div>` : '';
+    document.getElementById('rlBanditBox').innerHTML = heading + armTable + evHtml + fbHtml + pendingHtml;
+  }
+
+  // Round selector for rollouts
+  const rSel = document.getElementById('rlRoundSelect');
+  const rollRounds = rounds.filter(r => r.has_rollouts);
+  if (!rollRounds.length) {
+    rSel.innerHTML = '<option value="">无 Rollouts</option>';
+    document.getElementById('rlTaskSelect').innerHTML = '';
+    document.getElementById('rlSamplesBody').innerHTML = '';
+    return;
+  }
+  rSel.innerHTML = rollRounds.map(r => `<option value="${r.round}">Round ${r.round}</option>`).join('');
+  rSel.value = rollRounds[rollRounds.length - 1].round;
+  await loadRlRoundGroups();
+}
+
+async function loadRlRoundGroups() {
+  const name = document.getElementById('rlRunSelect').value;
+  const roundId = document.getElementById('rlRoundSelect').value;
+  if (!name || !roundId) return;
+  currentRlRoundGroups = await fetchJson(`/api/rl/runs/${encodeURIComponent(name)}/rounds/${encodeURIComponent(roundId)}`);
+  const groups = (currentRlRoundGroups && currentRlRoundGroups.groups) || [];
+  const tSel = document.getElementById('rlTaskSelect');
+  tSel.innerHTML = groups.map(g =>
+    `<option value="${esc(g.task_id)}">${esc(g.task_id)} (mean=${g.mean_reward.toFixed(3)}${g.informative ? ' · ★Informative' : ''})</option>`
+  ).join('');
+  renderRlGroupSamples();
+}
+
+function renderRlGroupSamples() {
+  const tid = document.getElementById('rlTaskSelect').value;
+  const groups = (currentRlRoundGroups && currentRlRoundGroups.groups) || [];
+  const g = groups.find(x => x.task_id === tid);
+  const tbody = document.getElementById('rlSamplesBody');
+  document.getElementById('rlRolloutDetailBox').style.display = 'none';
+  if (!g) { tbody.innerHTML = ''; return; }
+  tbody.innerHTML = g.samples.map(s => {
+    const rb = s.reward_breakdown || {};
+    const advCls = s.advantage > 0 ? 'b-green' : (s.advantage < 0 ? 'b-red' : '');
+    const bd = `${Number(rb.r_type || 0).toFixed(1)}/${Number(rb.r_att || 0).toFixed(1)}/${Number(rb.r_opt || 0).toFixed(1)}/${Number(rb.r_price || 0).toFixed(1)}`;
+    return `<tr>
+      <td>#${s.sample}</td>
+      <td><b>${s.reward.toFixed(4)}</b></td>
+      <td><span class="tag ${advCls}">${s.advantage >= 0 ? '+' : ''}${s.advantage.toFixed(3)}</span></td>
+      <td>${s.decision_steps}</td>
+      <td>${s.action_tokens}</td>
+      <td>${bd}</td>
+      <td>${s.invalid_action ? `<span class="tag b-red">${esc(s.invalid_action)}</span>` : '<span class="muted">ok</span>'}
+        <button class="btn secondary sm" style="margin-left:6px;" onclick="viewRlRollout('${esc(s.task_id)}', ${s.sample})">回放轨迹</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+async function viewRlRollout(taskId, sample) {
+  const name = document.getElementById('rlRunSelect').value;
+  const roundId = document.getElementById('rlRoundSelect').value;
+  const detail = await fetchJson(`/api/rl/runs/${encodeURIComponent(name)}/rounds/${encodeURIComponent(roundId)}/rollout?task_id=${encodeURIComponent(taskId)}&sample=${sample}`);
+  const box = document.getElementById('rlRolloutDetailBox');
+  box.style.display = 'block';
+  const turnsHtml = (detail.turns || []).map(t => `
+    <div class="card" style="margin-bottom:8px; padding:10px;">
+      <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+        <b>Turn ${t.step}</b>
+        <span class="muted">prompt=${t.prompt_tokens} tok · action=${t.action_tokens} tok${t.truncated ? ' · TRUNCATED' : ''}</span>
+      </div>
+      <pre class="code" style="margin:0;white-space:pre-wrap;">${esc(t.raw_output)}</pre>
+    </div>
+  `).join('');
+  box.innerHTML = `<h4 style="margin:0 0 8px 0;">Rollout 回放：${esc(taskId)} Sample #${sample} (Reward=${detail.reward.toFixed(4)}, Adv=${detail.advantage.toFixed(3)})</h4>` + (turnsHtml || '<div class="muted">无轮次记录</div>');
+}
+
+function saveRlRemoteServer() {
+  try { localStorage.setItem('sw-rl-remote-server', document.getElementById('rlRemoteServerSelect').value); } catch (e) {}
+}
+try {
+  const saved = localStorage.getItem('sw-rl-remote-server');
+  if (['youyun', 'autodl'].includes(saved)) document.getElementById('rlRemoteServerSelect').value = saved;
+} catch (e) {}
+
+async function syncRemoteRl() {
+  const btn = document.getElementById('btnSyncRl');
+  const st = document.getElementById('rlSyncStatus');
+  btn.disabled = true;
+  const source = document.getElementById('rlRemoteServerSelect');
+  const server = source.value;
+  const label = source.options[source.selectedIndex].textContent;
+  source.disabled = true;
+  st.textContent = `正在从${label}同步日志...`;
+  try {
+    const res = await fetchJson(`/api/rl/sync-remote?server=${encodeURIComponent(server)}`, { method: 'POST' });
+    st.textContent = `${res.server_label}已同步 ${res.synced.length} 项 (${res.timestamp})` +
+      (res.warnings?.length ? `；部分失败：${res.warnings.join('；')}` : '');
+    await loadRlRunsList(true);
+    await loadTasksAndEvals();
+  } catch (e) {
+    st.textContent = '同步失败: ' + e.message;
+  } finally {
+    btn.disabled = false;
+    source.disabled = false;
+  }
 }
 
 applyTheme(document.documentElement.getAttribute('data-theme'));

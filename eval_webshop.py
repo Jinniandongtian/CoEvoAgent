@@ -103,6 +103,7 @@ async def run_webshop_eval(
     retrieval_top_k: int = 3,
     retrieval_layer_routing: Optional[str] = None,
     temperature: Optional[float] = None,
+    rl_manifest: Optional[str] = None,
 ) -> None:
     if enable_self_heal:
         raise ValueError("Formal evaluation is read-only. Run skill healing and pruning in exploration.")
@@ -117,9 +118,30 @@ async def run_webshop_eval(
     os.makedirs(out_dir, exist_ok=True)
     apply_patches()
 
-    tasks_resp = requests.get(f"{base_url}/__webshop/tasks", params={"split": split}, timeout=10).json()
+    manifest_hash = None
+    if rl_manifest:
+        from skillweaver.rl.data import load_manifest, select_tasks
+        live_tasks = []
+        for original_split in ("train", "test"):
+            response = requests.get(f"{base_url}/__webshop/tasks", params={"split": original_split}, timeout=10)
+            response.raise_for_status()
+            tasks_resp = response.json()
+            live_tasks.extend(tasks_resp.get("tasks") or [])
+        manifest = load_manifest(rl_manifest, live_tasks)
+        tasks = select_tasks(manifest, split)
+        manifest_hash = manifest["manifest_sha256"]
+        if num_tasks < 0:
+            raise ValueError("num_tasks must be nonnegative")
+        if num_tasks:
+            tasks = tasks[:num_tasks]
+    else:
+        if num_tasks <= 0:
+            raise ValueError("num_tasks must be positive without an RL manifest")
+        response = requests.get(f"{base_url}/__webshop/tasks", params={"split": split}, timeout=10)
+        response.raise_for_status()
+        tasks_resp = response.json()
+        tasks = (tasks_resp.get("tasks") or [])[:num_tasks]
     dataset_source = tasks_resp.get("dataset_source", "webshop")
-    tasks = (tasks_resp.get("tasks") or [])[:num_tasks]
     if not tasks:
         raise RuntimeError(f"No WebShop tasks found for split={split!r}.")
 
@@ -146,6 +168,7 @@ async def run_webshop_eval(
             "benchmark": "webshop",
             "dataset_source": dataset_source,
             "split": split,
+            "rl_manifest_sha256": manifest_hash,
             "num_tasks": len(recs),
             "kb_prefix": kb_prefix,
             "lm_name": lm_name,
@@ -327,6 +350,7 @@ def cli(
     retrieval_top_k: int = 3,
     retrieval_layer_routing: Optional[str] = None,
     temperature: Optional[float] = None,
+    rl_manifest: Optional[str] = None,
 ):
     exit_code = 0
     try:
@@ -336,6 +360,7 @@ def cli(
                 kb_prefix=kb_prefix,
                 lm_name=lm_name,
                 temperature=temperature,
+                rl_manifest=rl_manifest,
                 out_dir=out_dir,
                 split=split,
                 num_tasks=num_tasks,

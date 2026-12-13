@@ -52,6 +52,8 @@ def _resolve_annotation(ann_node: ast.AST | None) -> Any:
         if outer == "Optional":
             return Optional[inner]  # type: ignore[valid-type]
         if outer == "dict":
+            if isinstance(ann_node.slice, ast.Tuple) and len(ann_node.slice.elts) == 2:
+                return dict[str, _resolve_annotation(ann_node.slice.elts[1])]
             return dict[str, Any]
     if isinstance(ann_node, ast.BinOp) and isinstance(ann_node.op, ast.BitOr):
         left = _resolve_annotation(ann_node.left)

@@ -7,6 +7,7 @@ from skillweaver.knowledge_base.skill_card import (
     check_layered_budget,
     check_single_responsibility,
     infer_skill_layer,
+    layer_conflict,
 )
 
 import ast
@@ -193,6 +194,46 @@ def _count_effective_statements(fn_node: ast.AsyncFunctionDef | ast.FunctionDef)
     return count
 
 
+def _workflow_ops(fn, known):
+    """Keep control-flow signals local so a wrapper cannot inherit the exemption."""
+    tags = set()
+    for arg in [*fn.args.args, *fn.args.kwonlyargs]:
+        if arg.annotation:
+            for name in ast.walk(arg.annotation):
+                if isinstance(name, ast.Name) and name.id.lower() in {"dict", "list", "set", "tuple"}:
+                    tags.add("input:" + name.id.lower())
+    outputs = set()
+    for node in ast.walk(fn):
+        if isinstance(node, (ast.For, ast.AsyncFor, ast.While, ast.ListComp, ast.DictComp,
+                             ast.SetComp, ast.GeneratorExp)):
+            if any(isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+                   and c.func.id in known for c in ast.walk(node)):
+                tags.add("flow:batch_skill")
+        if isinstance(node, ast.Assign) and any(
+            isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id in known
+            for c in ast.walk(node.value)
+        ):
+            outputs.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        if isinstance(node, ast.If) and any(isinstance(child, (ast.Continue, ast.Break)) or
+                (isinstance(child, ast.Attribute) and child.attr in {"goto", "go_back"})
+                for child in ast.walk(node)):
+            tags.add("flow:conditional_backtrack")
+        if isinstance(node, ast.Call) and (
+            isinstance(node.func, ast.Name) and node.func.id == "sorted" or
+            isinstance(node.func, ast.Attribute) and node.func.attr == "sort"
+        ):
+            tags.add("flow:rank")
+    for node in ast.walk(fn):
+        if isinstance(node, (ast.If, ast.IfExp, ast.Assert, ast.Compare)):
+            test = node if isinstance(node, ast.Compare) else node.test
+            if any((isinstance(c, ast.Name) and c.id in outputs) or
+                   (isinstance(c, ast.Await) and isinstance(c.value, ast.Call)
+                    and isinstance(c.value.func, ast.Name) and c.value.func.id in known)
+                   for c in ast.walk(test)):
+                tags.add("flow:post_check")
+    return tags
+
+
 def extract_ast_fingerprint(
     fn_node: ast.AsyncFunctionDef | ast.FunctionDef,
     verified_skill_names: set[str] | None = None,
@@ -207,7 +248,7 @@ def extract_ast_fingerprint(
 
     has_interaction = False
     url_patterns: set[str] = set()
-    op_tokens: set[str] = set()
+    op_tokens = _workflow_ops(fn_node, known_skills)
     called_verified: set[str] = set()
 
     for node in ast.walk(fn_node):
@@ -222,7 +263,7 @@ def extract_ast_fingerprint(
             attr = node.func.attr
             if attr in _INTERACTIVE_METHODS:
                 has_interaction = True
-                op_tokens.add(f"act:{attr}")
+                op_tokens.update({f"act:{attr}", "effect:mutate"})
             elif attr in _OBSERVATION_METHODS:
                 op_tokens.add(f"obs:{attr}")
             elif attr == "goto":
@@ -327,41 +368,54 @@ class NoveltyGate:
             # Include dependency implementations, so composition benefits can be assessed.
             prompt = (
                 "Compare this candidate with the nearest existing skills and their available implementation library. "
+                "The caller uses Function Calling. Replacing two or more tool decisions with one call "
+                "that verifies final state can justify a composite even without new DOM operations. "
+                "Consider batch selection, budget ranking and conditional backtracking. "
+                "Do not assume the caller can write a Python loop. "
                 "Recommend adding ONLY for a concrete uncovered capability or measurable composition benefit. "
                 "Capacity, naming differences, calling two skills, or documentation changes are insufficient. "
                 "Otherwise recommend reuse/split and return add=false. "
                 "For add=true provide at least one executable distinguishing test. Each case must include "
                 "difference (specific benefit), args (candidate keyword args excluding page), "
                 "setup_code (one async def setup(page), restoring the SAME initial state before each run), "
-                "baseline_code (one async def baseline(page), the strongest OLD solution using existing skills), "
+                "baseline_code (one async def baseline(page), exactly return await closest_skill(page, ...) using ONLY the first tool listed in Nearest, no additional logic), "
                 "verifier_code (one async def verify(page, result), returning a bool from objective output/DOM checks). "
                 "The SAME verifier must pass for the candidate and fail for the old solution. "
+                "Check actual final state or shared output, not differences in result schema. "
+                "Do not return constant verdicts even in branches. "
                 "Avoid purchases or other irreversible side effects unless setup can reset all affected state. "
                 "Do not deliberately cripple the baseline or hardcode answers. "
                 "Return review as a JSON string with add:boolean, rationale:string, cases:list.\n"
                 f"Candidate:\n{candidates[decision.skill_name]}\nNearest: {nearest}\n"
                 f"Existing library:\n{json.dumps(review_library, ensure_ascii=False)}"
             )
-            try:
-                response = await lm([{"role": "user", "content": prompt}],
-                                    json_schema=J.struct(review=J.string()), key="novelty_capability_review")
-                review = json.loads(response["review"])
-                if not isinstance(review, dict):
-                    raise ValueError("Novelty review must be a JSON object.")
-                cases = review.get("cases")
-                decision.review_rationale = str(review.get("rationale", ""))
-                if review.get("add") is not True or not str(review.get("rationale", "")).strip():
-                    continue
-                if not isinstance(cases, list) or not cases:
-                    raise ValueError("A new capability needs distinguishing verification cases.")
-                for case in cases:
-                    validate_capability_case(case, {name: existing[name]["source"] for name in review_names})
-                decision.decision = "REQUIRE_REPLAY"
-                decision.passed = True
-                decision.reason = review["rationale"]
-                decision.verification_cases = cases
-            except (ValueError, KeyError, TypeError, SyntaxError) as exc:
-                decision.retry_guidance += f" Invalid novelty evidence: {exc}"
+            messages = [{"role": "user", "content": prompt}]
+            for attempt in range(2):
+                response = await lm(messages, json_schema=J.struct(review=J.string()),
+                                    key="novelty_capability_review")
+                try:
+                    review = json.loads(response["review"])
+                    if not isinstance(review, dict):
+                        raise ValueError("Novelty review must be a JSON object.")
+                    decision.review_rationale = str(review.get("rationale", ""))
+                    if review.get("add") is not True:
+                        break
+                    cases = review.get("cases")
+                    if not decision.review_rationale.strip() or not isinstance(cases, list) or not cases:
+                        raise ValueError("Provide rationale and distinguishing verification cases.")
+                    for case in cases:
+                        validate_capability_case(case, {nearest[0]: existing[nearest[0]]["source"]})
+                    decision.decision = "REQUIRE_REPLAY"
+                    decision.passed = True
+                    decision.reason = decision.review_rationale
+                    decision.verification_cases = cases
+                    break
+                except (ValueError, KeyError, TypeError, SyntaxError) as exc:
+                    if attempt:
+                        decision.retry_guidance += f" Invalid novelty evidence: {exc}"
+                        break
+                    messages = [*messages, {"role": "assistant", "content": json.dumps(response)},
+                                {"role": "user", "content": f"Correct the evidence and return the full review. Error: {exc}"}]
         return decisions
 
     def evaluate_module(
@@ -417,7 +471,7 @@ class NoveltyGate:
                 )
                 if fnode is not None:
                     verified_fps[fname] = extract_ast_fingerprint(fnode, verified_names)
-                    verified_layers[fname] = fn.get("layer") or infer_skill_layer(fnode, all_known_names)
+                    verified_layers[fname] = infer_skill_layer(fnode, verified_names)
             except SyntaxError:
                 pass
             verified_sem_docs[fname] = build_skill_semantic_doc(fn)
@@ -452,6 +506,10 @@ class NoveltyGate:
                 cand_lines[(node.lineno or 1) - 1 : (node.end_lineno or len(cand_lines))]
             )
             cand_layer = infer_skill_layer(node, all_known_names)
+            if conflict := layer_conflict(node, all_known_names):
+                decisions.append(NoveltyDecision(node.name, "BLOCK_RESPONSIBILITY", False,
+                                                 reason=conflict, retry_guidance=conflict))
+                continue
 
             # 豁免规则 1：同名函数属于原地升级（v1 -> v2），校验单一职责 + 分层容量防膨胀后交给 ReplayGate
             if node.name in verified_map:
@@ -536,6 +594,8 @@ class NoveltyGate:
                 fp.effective_stmt_count <= 3
                 and len(fp.called_verified_skills) == 1
                 and not fp.has_interaction
+                and not _workflow_ops(node, all_known_names).intersection(
+                    {"flow:batch_skill", "flow:post_check", "flow:rank", "flow:conditional_backtrack"})
             ):
                 wrapped = next(iter(fp.called_verified_skills))
                 wrapped_sig = verified_fps[wrapped].signature if wrapped in verified_fps else wrapped

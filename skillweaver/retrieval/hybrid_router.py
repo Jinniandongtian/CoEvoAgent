@@ -82,21 +82,34 @@ class RerankerBackend(Protocol):
         ...
 
 
+class SemanticModelUnavailableError(RuntimeError):
+    """A required semantic gate dependency is unavailable; never a skill failure."""
+
+
 class FastEmbedDenseBackend:
     """基于 fastembed + onnxruntime 的本地轻量级 Bi-Encoder（默认 BAAI/bge-small-en-v1.5, 67MB）。"""
 
-    def __init__(self, model_name: str = "BAAI/bge-small-en-v1.5") -> None:
+    def __init__(self, model_name: str = "BAAI/bge-small-en-v1.5", *, cache_dir=None, local_files_only=None) -> None:
         self.model_name = model_name
+        self.cache_dir = Path(cache_dir) if cache_dir else FASTEMBED_CACHE_DIR
+        self.local_files_only = local_files_only
         self._model = None
         self._cache: dict[str, np.ndarray] = {}
 
     def _ensure_loaded(self) -> None:
         if self._model is None:
-            from fastembed import TextEmbedding
-
-            self._model = TextEmbedding(
-                model_name=self.model_name, cache_dir=str(FASTEMBED_CACHE_DIR)
-            )
+            options = dict(model_name=self.model_name, cache_dir=str(self.cache_dir),
+                           providers=['CPUExecutionProvider'], threads=2)
+            if self.local_files_only is not None:
+                options['local_files_only'] = self.local_files_only
+            try:
+                from fastembed import TextEmbedding
+                self._model = TextEmbedding(**options)
+            except Exception as error:
+                raise SemanticModelUnavailableError(
+                    f'Semantic model {self.model_name} unavailable in {self.cache_dir}. '
+                    'Run python -m scripts.rl.prepare_semantic_models --download before starting exploration.'
+                ) from error
 
     def embed_texts(self, texts: Sequence[str]) -> np.ndarray:
         if not texts:
@@ -112,6 +125,16 @@ class FastEmbedDenseBackend:
                     arr = arr / norm
                 self._cache[text] = arr
         return np.stack([self._cache[t] for t in texts], axis=0)
+
+
+def preflight_semantic_model():
+    """Prove the complete CPU model is usable offline before any paid work."""
+    backend = FastEmbedDenseBackend(local_files_only=True)
+    vectors = backend.embed_texts(['select all required size and color options'])
+    if vectors.shape != (1, 384) or not np.isfinite(vectors).all() or not np.allclose(np.linalg.norm(vectors, axis=1), 1, atol=1e-4):
+        raise SemanticModelUnavailableError('Semantic model returned invalid embeddings')
+    return {'model': backend.model_name, 'cache_dir': str(backend.cache_dir),
+            'dimension': 384, 'offline': True, 'provider': 'CPUExecutionProvider', 'status': 'ok'}
 
 
 class FastEmbedRerankBackend:

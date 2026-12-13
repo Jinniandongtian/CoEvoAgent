@@ -378,6 +378,14 @@ def check_single_responsibility(fn: ast.AsyncFunctionDef, previous: ast.AST | No
     old_modes = set(re.findall(r"\bMODE\s*([123])\b", previous_doc, re.I))
     params = {a.arg for a in [*fn.args.args, *fn.args.kwonlyargs]}
     old_params = {a.arg for a in [*previous.args.args, *previous.args.kwonlyargs]} if previous else set()
+    if previous and fn.name == "prim_press_option" and "options" in params - old_params:
+        old_order = [a.arg for a in previous.args.args]
+        new_order = [a.arg for a in fn.args.args]
+        required = set(new_order[:len(new_order) - len(fn.args.defaults)])
+        required.update(a.arg for a,d in zip(fn.args.kwonlyargs,fn.args.kw_defaults) if d is None)
+        if new_order[:len(old_order)] != old_order or required - {"page"}:
+            return [f"{fn.name}: Preserve positional scalar arguments and default option_label, axis "
+                    "and options so both legacy scalar calls and options-only calls work."]
     dispatch = (params - old_params) & {"mode", "operation", "return_type", "output_mode"}
     if (len(modes) >= 2 and modes - old_modes) or dispatch:
         return [f"{fn.name}: Single-responsibility violation. Preserve one return contract. "
@@ -484,23 +492,22 @@ def infer_skill_layer(
     fn_or_source: ast.AST | str,
     known_skill_names: Iterable[str] = (),
 ) -> SkillLayer:
-    """确定性推断技能所属层级：
-    1. Docstring 显式声明 `Layer: atomic` / `Layer: composite`；
-    2. 命名以 `prim_` 开头 -> `atomic`；
-    3. 调用了其它已知技能 -> `composite`；
-    4. 其余无依赖独立技能 -> `atomic`。
-    """
+    """Skill dependencies take precedence over naming and documentation."""
     fn = _parse_single_fn(fn_or_source)
-    doc = ast.get_docstring(fn) or ""
-    m = _LAYER_TAG_RE.search(doc)
-    if m:
-        return "atomic" if m.group(1).lower() == "atomic" else "composite"
-    if fn.name.startswith(ATOMIC_PREFIX):
-        return "atomic"
-    deps = extract_skill_dependencies(fn, known_skill_names)
-    if deps:
+    if extract_skill_dependencies(fn, known_skill_names):
         return "composite"
-    return "atomic"
+    tag = _LAYER_TAG_RE.search(ast.get_docstring(fn) or "")
+    return "composite" if tag and tag.group(1).lower() == "composite" else "atomic"
+
+
+def layer_conflict(fn, known_skill_names):
+    if not extract_skill_dependencies(fn, known_skill_names):
+        return None
+    tags = _LAYER_TAG_RE.findall(ast.get_docstring(fn) or "")
+    if fn.name.startswith(ATOMIC_PREFIX) or any(t.lower() == "atomic" for t in tags):
+        return (f"{fn.name} calls other skills. Rename without prim_ and declare Layer: composite. "
+                "Document Precondition: for a workflow on the current page.")
+    return None
 
 
 def check_layered_budget(

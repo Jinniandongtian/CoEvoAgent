@@ -17,3 +17,9 @@ __pycache__/
 
 # Local service databases
 *.db
+
+# Keep research notes and machine-local artifacts private
+*.[mM][dD]
+!/README.md
+/deployment_reports/
+/configs/rl/youyun_shutdown_driver.json

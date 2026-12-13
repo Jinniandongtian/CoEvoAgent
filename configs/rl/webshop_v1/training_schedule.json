@@ -1,0 +1,1009 @@
+{
+  "manifest_sha256": "0f79353c7956e7da046bb308cb6f649eaf0d1c13eb1d4088d82444096235ad94",
+  "rounds": [
+    {
+      "round": 1,
+      "task_ids": [
+        "ws_p1k_0289",
+        "ws_p1k_0125",
+        "ws_p1k_0104",
+        "ws_p1k_0062",
+        "ws_p1k_0332",
+        "ws_p1k_0157",
+        "ws_p1k_0206",
+        "ws_p1k_0298"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0289",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0125",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0104",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0062",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0332",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0157",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0206",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0298",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 2,
+      "task_ids": [
+        "ws_p1k_0322",
+        "ws_p1k_0268",
+        "ws_p1k_0330",
+        "ws_p1k_0083",
+        "ws_p1k_0209",
+        "ws_p1k_0060",
+        "ws_p1k_0228",
+        "ws_p1k_0357"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0322",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0268",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0330",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0083",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0209",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0060",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0228",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0357",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 3,
+      "task_ids": [
+        "ws_p1k_0000",
+        "ws_p1k_0261",
+        "ws_p1k_0304",
+        "ws_p1k_0159",
+        "ws_p1k_0260",
+        "ws_p1k_0344",
+        "ws_p1k_0254",
+        "ws_p1k_0004"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0000",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0261",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0304",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0159",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0260",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0344",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0254",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0004",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 4,
+      "task_ids": [
+        "ws_p1k_0064",
+        "ws_p1k_0336",
+        "ws_p1k_0191",
+        "ws_p1k_0313",
+        "ws_p1k_0325",
+        "ws_p1k_0147",
+        "ws_p1k_0360",
+        "ws_p1k_0188"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0064",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0336",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0191",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0313",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0325",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0147",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0360",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0188",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 5,
+      "task_ids": [
+        "ws_p1k_0005",
+        "ws_p1k_0237",
+        "ws_p1k_0130",
+        "ws_p1k_0089",
+        "ws_p1k_0200",
+        "ws_p1k_0051",
+        "ws_p1k_0338",
+        "ws_p1k_0129"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0005",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0237",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0130",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0089",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0200",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0051",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0338",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0129",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 6,
+      "task_ids": [
+        "ws_p1k_0108",
+        "ws_p1k_0310",
+        "ws_p1k_0283",
+        "ws_p1k_0175",
+        "ws_p1k_0156",
+        "ws_p1k_0212",
+        "ws_p1k_0290",
+        "ws_p1k_0305"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0108",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0310",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0283",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0175",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0156",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0212",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0290",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0305",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 7,
+      "task_ids": [
+        "ws_p1k_0059",
+        "ws_p1k_0263",
+        "ws_p1k_0164",
+        "ws_p1k_0134",
+        "ws_p1k_0071",
+        "ws_p1k_0185",
+        "ws_p1k_0167",
+        "ws_p1k_0150"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0059",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0263",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0164",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0134",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0071",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0185",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0167",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0150",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 8,
+      "task_ids": [
+        "ws_p1k_0177",
+        "ws_p1k_0199",
+        "ws_p1k_0328",
+        "ws_p1k_0102",
+        "ws_p1k_0345",
+        "ws_p1k_0307",
+        "ws_p1k_0160",
+        "ws_p1k_0315"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0177",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0199",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0328",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0102",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0345",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0307",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0160",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0315",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 9,
+      "task_ids": [
+        "ws_p1k_0127",
+        "ws_p1k_0321",
+        "ws_p1k_0006",
+        "ws_p1k_0225",
+        "ws_p1k_0339",
+        "ws_p1k_0107",
+        "ws_p1k_0405",
+        "ws_p1k_0285"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0127",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0321",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0006",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0225",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0339",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0107",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0405",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0285",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 10,
+      "task_ids": [
+        "ws_p1k_0213",
+        "ws_p1k_0334",
+        "ws_p1k_0236",
+        "ws_p1k_0085",
+        "ws_p1k_0275",
+        "ws_p1k_0066",
+        "ws_p1k_0287",
+        "ws_p1k_0034"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0213",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0334",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0236",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0085",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0275",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0066",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0287",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0034",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 11,
+      "task_ids": [
+        "ws_p1k_0095",
+        "ws_p1k_0347",
+        "ws_p1k_0291",
+        "ws_p1k_0116",
+        "ws_p1k_0065",
+        "ws_p1k_0262",
+        "ws_p1k_0198",
+        "ws_p1k_0282"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0095",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0347",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0291",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0116",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0065",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0262",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0198",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0282",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 12,
+      "task_ids": [
+        "ws_p1k_0351",
+        "ws_p1k_0329",
+        "ws_p1k_0292",
+        "ws_p1k_0235",
+        "ws_p1k_0270",
+        "ws_p1k_0266",
+        "ws_p1k_0079",
+        "ws_p1k_0204"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0351",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0329",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0292",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0235",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0270",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0266",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0079",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0204",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 13,
+      "task_ids": [
+        "ws_p1k_0284",
+        "ws_p1k_0340",
+        "ws_p1k_0223",
+        "ws_p1k_0069",
+        "ws_p1k_0176",
+        "ws_p1k_0115",
+        "ws_p1k_0194",
+        "ws_p1k_0195"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0284",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0340",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0223",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0069",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0176",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0115",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0194",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0195",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 14,
+      "task_ids": [
+        "ws_p1k_0103",
+        "ws_p1k_0369",
+        "ws_p1k_0035",
+        "ws_p1k_0295",
+        "ws_p1k_0052",
+        "ws_p1k_0165",
+        "ws_p1k_0144",
+        "ws_p1k_0232"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0103",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0369",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0035",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0295",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0052",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0165",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0144",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0232",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 15,
+      "task_ids": [
+        "ws_p1k_0012",
+        "ws_p1k_0264",
+        "ws_p1k_0092",
+        "ws_p1k_0189",
+        "ws_p1k_0112",
+        "ws_p1k_0320",
+        "ws_p1k_0113",
+        "ws_p1k_0037"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0012",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0264",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0092",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0189",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0112",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0320",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0113",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0037",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 16,
+      "task_ids": [
+        "ws_p1k_0117",
+        "ws_p1k_0036",
+        "ws_p1k_0046",
+        "ws_p1k_0111",
+        "ws_p1k_0252",
+        "ws_p1k_0299",
+        "ws_p1k_0076",
+        "ws_p1k_0105"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0117",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0036",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0046",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0111",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0252",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0299",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0076",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0105",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 17,
+      "task_ids": [
+        "ws_p1k_0323",
+        "ws_p1k_0210",
+        "ws_p1k_0342",
+        "ws_p1k_0106",
+        "ws_p1k_0002",
+        "ws_p1k_0169",
+        "ws_p1k_0286",
+        "ws_p1k_0141"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0323",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0210",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0342",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0106",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0002",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0169",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0286",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0141",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 18,
+      "task_ids": [
+        "ws_p1k_0273",
+        "ws_p1k_0126",
+        "ws_p1k_0402",
+        "ws_p1k_0319",
+        "ws_p1k_0145",
+        "ws_p1k_0135",
+        "ws_p1k_0068",
+        "ws_p1k_0025"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0273",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0126",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0402",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0319",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0145",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0135",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0068",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0025",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 19,
+      "task_ids": [
+        "ws_p1k_0026",
+        "ws_p1k_0274",
+        "ws_p1k_0067",
+        "ws_p1k_0333",
+        "ws_p1k_0074",
+        "ws_p1k_0100",
+        "ws_p1k_0142",
+        "ws_p1k_0153"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0026",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0274",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0067",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0333",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0074",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0100",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0142",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0153",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    },
+    {
+      "round": 20,
+      "task_ids": [
+        "ws_p1k_0168",
+        "ws_p1k_0015",
+        "ws_p1k_0078",
+        "ws_p1k_0320",
+        "ws_p1k_0035",
+        "ws_p1k_0106",
+        "ws_p1k_0064",
+        "ws_p1k_0286"
+      ],
+      "trajectories": 48,
+      "groups": [
+        {
+          "task_id": "ws_p1k_0168",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0015",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0078",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0320",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0035",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0106",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0064",
+          "samples": 6
+        },
+        {
+          "task_id": "ws_p1k_0286",
+          "samples": 6
+        }
+      ],
+      "optimizer_steps": 2,
+      "gradient_accumulation_steps": 24
+    }
+  ],
+  "total_trajectories": 960,
+  "total_optimizer_steps": 40,
+  "validation_every": null,
+  "test_during_training": false
+}

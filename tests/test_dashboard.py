@@ -145,7 +145,138 @@ def test_dashboard_observability_and_security():
         assert captured["cmd"][idx_em + 1] == "function_calling"
 
 
+def test_dashboard_rl_endpoints_and_security():
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+    import dashboard.data_loader as dl
+
+    client = TestClient(dashboard_app)
+    r_idx = client.get("/")
+    assert r_idx.status_code == 200
+    assert "tab-rl" in r_idx.text and "rlChartReward" in r_idx.text
+
+    # Path traversal protection on RL routes
+    assert client.get("/api/rl/runs/..").status_code in (400, 404)
+    assert client.get("/api/rl/runs/rl_nonexistent").status_code == 404
+    assert client.get("/api/rl/runs/rl_nonexistent/rounds/1").status_code == 404
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        logs_dir = tmp / "logs"
+        rep_dir = tmp / "deployment_reports"
+        run_dir = logs_dir / "rl_mock_run"
+        r1 = run_dir / "round_001"
+        r1.mkdir(parents=True)
+        rep_dir.mkdir(parents=True)
+
+        (run_dir / "run_config.json").write_text(
+            json.dumps(
+                {
+                    "protocol": "multi_turn_grpo",
+                    "kb_sha256": "abc12345deadbeef",
+                    "run_id": "test-run",
+                    "evaluation_contract": {"protocol": "test"},
+                    "manifest_sha256": "fedcba98",
+                    "config": {
+                        "model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+                        "inner_rounds": 5,
+                        "split_targets": {"train_explore": 150, "train_rl": 155, "train_feedback": 60, "test": 50},
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        (r1 / "metrics.json").write_text(
+            json.dumps(
+                {
+                    "round": 1,
+                    "trajectories": 2,
+                    "mean_reward": 0.5,
+                    "informative_groups": 1,
+                    "groups": 1,
+                    "optimizer_steps": 1,
+                    "updates": [{"loss": -0.01, "kl": 0.002, "action_tokens": 120, "grad_norm": 0.3}],
+                    "elapsed_seconds": 12.5,
+                    "peak_allocated_gib": 18.4,
+                    "peak_reserved_gib": 19.2,
+                }
+            ),
+            encoding="utf-8",
+        )
+        (r1 / "rollouts.json").write_text(
+            json.dumps(
+                [
+                    {
+                        "task_id": "ws_p1k_0001",
+                        "reward": 1.0,
+                        "advantage": 1.0,
+                        "decision_steps": 2,
+                        "reward_breakdown": {"r_type": 1.0, "r_att": 1.0, "r_opt": 1.0, "r_price": 1.0},
+                        "steps": [{"prompt_ids": [1, 2], "completion_ids": [3, 4, 5], "raw_output": "<tool_call>{}</tool_call>", "truncated": False}],
+                    },
+                    {
+                        "task_id": "ws_p1k_0001",
+                        "reward": 0.0,
+                        "advantage": -1.0,
+                        "decision_steps": 1,
+                        "invalid_action": "bad json",
+                        "reward_breakdown": {},
+                        "steps": [{"prompt_ids": [1, 2], "completion_ids": [6], "raw_output": "oops", "truncated": False}],
+                    },
+                ]
+            ),
+            encoding="utf-8",
+        )
+        eval_dir = logs_dir / "eval_rl_base_7b_test50"
+        eval_dir.mkdir(parents=True)
+        (eval_dir / "summary.json").write_text(
+            json.dumps(
+                {
+                    "split": "test",
+                    "source_run_id": "test-run",
+                    "evaluation_contract": {"protocol": "test"},
+                    "kb_sha256": "abc12345deadbeef",
+                    "adapter": "",
+                    "num_tasks": 1,
+                    "avg_reward": 0.65,
+                    "success_rate": 0.5,
+                    "avg_r_type": 0.8,
+                    "avg_r_att": 0.7,
+                    "avg_r_opt": 0.6,
+                    "avg_r_price": 0.8,
+                    "avg_steps": 4.0,
+                    "avg_items_opened": 1.2,
+                    "details": [{"id": "t1", "purchased_asin": "B1", "items_opened": 1, "error_type": ""}],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        with patch.object(dl, "LOGS_DIR", logs_dir), patch.object(dl, "RL_REPORTS_DIR", rep_dir):
+            runs = client.get("/api/rl/runs").json()["runs"]
+            assert len(runs) == 1 and runs[0]["name"] == "rl_mock_run"
+            assert runs[0]["latest_mean_reward"] == 0.5
+
+            detail = client.get("/api/rl/runs/rl_mock_run").json()
+            assert len(detail["rounds"]) == 1
+            assert len(detail["eval_checkpoints"]) == 1
+            assert detail["eval_checkpoints"][0]["label"] == "Base 7B"
+
+            grp = client.get("/api/rl/runs/rl_mock_run/rounds/1").json()
+            assert len(grp["groups"]) == 1 and grp["groups"][0]["informative"] is True
+            assert len(grp["groups"][0]["samples"]) == 2
+
+            ro = client.get(
+                "/api/rl/runs/rl_mock_run/rounds/1/rollout",
+                params={"task_id": "ws_p1k_0001", "sample": 0},
+            ).json()
+            assert ro["reward"] == 1.0 and len(ro["turns"]) == 1
+
+
 if __name__ == "__main__":
     test_ops_admin_runtime_ui_version_toggle()
     test_dashboard_observability_and_security()
+    test_dashboard_rl_endpoints_and_security()
     print("ALL DASHBOARD TESTS PASSED!")

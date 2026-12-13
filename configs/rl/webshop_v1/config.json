@@ -1,0 +1,28 @@
+{
+  "seed": 42,
+  "split_targets": {
+    "train_explore": 150,
+    "train_rl": 155,
+    "train_feedback": 60,
+    "test": 50
+  },
+  "outer_rounds": 18,
+  "explore_tasks_per_round": 4,
+  "feedback_tasks_per_round": 15,
+  "inner_rounds": 20,
+  "tasks_per_round": 8,
+  "trajectories_per_task": 6,
+  "optimizer_batch_trajectories": 24,
+  "micro_batch_trajectories": 1,
+  "rollout_epochs": 1,
+  "temperature": 0.7,
+  "max_decision_steps": 12,
+  "model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+  "lora_rank": 16,
+  "server": {
+    "host": "autodl.example",
+    "port": 36327,
+    "user": "root",
+    "workdir": "/root/autodl-tmp/SkillWeaver"
+  }
+}

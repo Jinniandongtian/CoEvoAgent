@@ -7,15 +7,15 @@ if TYPE_CHECKING:
 base = os.path.abspath(os.path.dirname(__file__))
 
 file = lambda x: open(base + "/" + x).read()
-kb_procedural_update_base = file("kb_procedural_update_base.md")
-kb_procedural_update_single = file("kb_procedural_update_single.md")
-kb_procedural_update_multiple = file("kb_procedural_update_multiple.md")
-codegen_prompt_template = file("codegen.md")
-propose_skill_template = file("propose_skill.md")
-generate_practice_args_template = file("generate_practice_args.md")
-axtree_intro = file("axtree_intro.md")
-predict_relevant_functions = file("predict_relevant_functions.md")
-cua_system_prompt = file("cua_system_prompt.md")
+kb_procedural_update_base = file("kb_procedural_update_base.jinja")
+kb_procedural_update_single = file("kb_procedural_update_single.jinja")
+kb_procedural_update_multiple = file("kb_procedural_update_multiple.jinja")
+codegen_prompt_template = file("codegen.jinja")
+propose_skill_template = file("propose_skill.jinja")
+generate_practice_args_template = file("generate_practice_args.jinja")
+axtree_intro = file("axtree_intro.jinja")
+predict_relevant_functions = file("predict_relevant_functions.jinja")
+cua_system_prompt = file("cua_system_prompt.jinja")
 
 
 # Just for nice typing

@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "functions": {
+    "prim_open_search_result": {
+      "version": 0,
+      "test_count": 1,
+      "references": [],
+      "events": [
+        {
+          "type": "update",
+          "reference": "iter_1"
+        },
+        {
+          "type": "exception_free_test",
+          "reference": "iter_1:replay_gate"
+        }
+      ],
+      "layer": "atomic",
+      "dependencies": []
+    },
+    "prim_read_item_page": {
+      "version": 1,
+      "test_count": 1,
+      "references": [
+        "iter_1",
+        "iter_1:replay_gate"
+      ],
+      "events": [
+        {
+          "type": "update",
+          "reference": "iter_1"
+        },
+        {
+          "type": "exception_free_test",
+          "reference": "iter_1:replay_gate"
+        },
+        {
+          "type": "update",
+          "reference": "iter_1"
+        },
+        {
+          "type": "exception_free_test",
+          "reference": "iter_1:replay_gate"
+        }
+      ],
+      "layer": "atomic",
+      "dependencies": []
+    },
+    "prim_check_item_match": {
+      "version": 0,
+      "test_count": 1,
+      "references": [],
+      "events": [
+        {
+          "type": "update",
+          "reference": "iter_1"
+        },
+        {
+          "type": "exception_free_test",
+          "reference": "iter_1:replay_gate"
+        }
+      ],
+      "layer": "atomic",
+      "dependencies": [
+        "prim_read_item_page"
+      ]
+    },
+    "prim_read_item_tab_text": {
+      "version": 1,
+      "test_count": 1,
+      "references": [
+        "iter_1",
+        "iter_1:replay_gate"
+      ],
+      "events": [
+        {
+          "type": "update",
+          "reference": "iter_1"
+        },
+        {
+          "type": "exception_free_test",
+          "reference": "iter_1:replay_gate"
+        },
+        {
+          "type": "update",
+          "reference": "iter_1"
+        },
+        {
+          "type": "exception_free_test",
+          "reference": "iter_1:replay_gate"
+        }
+      ],
+      "layer": "atomic",
+      "dependencies": []
+    },
+    "prim_search_products": {
+      "version": 0,
+      "test_count": 1,
+      "references": [],
+      "events": [
+        {
+          "type": "update",
+          "reference": "iter_1"
+        },
+        {
+          "type": "exception_free_test",
+          "reference": "iter_1:replay_gate"
+        }
+      ],
+      "layer": "atomic",
+      "dependencies": []
+    },
+    "inspect_matching_items": {
+      "version": 0,
+      "test_count": 1,
+      "references": [],
+      "events": [
+        {
+          "type": "update",
+          "reference": "iter_1"
+        },
+        {
+          "type": "exception_free_test",
+          "reference": "iter_1:replay_gate"
+        }
+      ],
+      "layer": "composite",
+      "dependencies": [
+        "prim_check_item_match",
+        "prim_open_search_result",
+        "prim_read_item_tab_text",
+        "prim_search_products"
+      ]
+    },
+    "prim_press_option": {
+      "version": 1,
+      "test_count": 1,
+      "references": [
+        "iter_2",
+        "iter_2:replay_gate",
+        "iter_5",
+        "iter_5:replay_gate"
+      ],
+      "events": [
+        {
+          "type": "update",
+          "reference": "iter_2"
+        },
+        {
+          "type": "exception_free_test",
+          "reference": "iter_2:replay_gate"
+        },
+        {
+          "type": "update",
+          "reference": "iter_5"
+        },
+        {
+          "type": "exception_free_test",
+          "reference": "iter_5:replay_gate"
+        }
+      ],
+      "layer": "atomic",
+      "dependencies": []
+    },
+    "prim_click_buy_now": {
+      "version": 1,
+      "test_count": 1,
+      "references": [
+        "iter_4",
+        "iter_4:replay_gate",
+        "iter_5",
+        "iter_5:replay_gate"
+      ],
+      "events": [
+        {
+          "type": "update",
+          "reference": "iter_4"
+        },
+        {
+          "type": "exception_free_test",
+          "reference": "iter_4:replay_gate"
+        },
+        {
+          "type": "update",
+          "reference": "iter_5"
+        },
+        {
+          "type": "exception_free_test",
+          "reference": "iter_5:replay_gate"
+        }
+      ],
+      "layer": "atomic",
+      "dependencies": []
+    }
+  },
+  "global_version": 20
+}

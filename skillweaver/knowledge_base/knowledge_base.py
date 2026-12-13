@@ -245,6 +245,41 @@ def get_openai_chat_tool_param(
     }
 
 
+def executable_bodies(code):
+    bodies = {}
+    for fn in ast.parse(code).body:
+        if isinstance(fn, (ast.AsyncFunctionDef, ast.FunctionDef)):
+            if ast.get_docstring(fn) is not None:
+                fn.body = fn.body[1:]
+            bodies[fn.name] = ast.dump(fn)
+    return bodies
+
+
+def skill_runtime_views(code, metadata=None, verified=None):
+    """Mirror ToolDispatcher and compare executable AST without docstrings."""
+    views = {}
+    bodies = executable_bodies(code)
+    for item in KnowledgeBase(code=code, metadata=metadata).get_functions():
+        name = item["name"]
+        if verified is not None and name not in verified:
+            continue
+        views[name] = (bodies[name], get_openai_chat_tool_param(item))
+    return views
+
+
+def unsupported_doc_edits(code, candidate, probe):
+    """A caller-only fix needs an observed invocation, missed reward and a visible change."""
+    old = executable_bodies(code)
+    unchanged = [name for name, body in executable_bodies(candidate).items()
+                 if old.get(name) == body]
+    if not unchanged or probe.get("reward", 1) >= 1:
+        return unchanged
+    called = probe.get("tool_usage") or {}
+    before = skill_runtime_views(code, verified=unchanged)
+    after = skill_runtime_views(candidate, verified=unchanged)
+    return [name for name in unchanged if not called.get(name) or before[name] == after[name]]
+
+
 class KnowledgeBase:
     def __init__(
         self,
@@ -367,8 +402,11 @@ class KnowledgeBase:
         }
         explicit_layers: dict[str, SkillLayer] = {}
         for fname, fnode in updated_functions.items():
-            layer = infer_skill_layer(fnode, all_names)
             deps = extract_skill_dependencies(fnode, all_names)
+            layer = infer_skill_layer(fnode, all_names)
+            saved = self.metadata["functions"].get(fname, {})
+            if fnode is existing_functions.get(fname) and saved.get("dependencies") == deps:
+                layer = saved.get("layer", layer)
             explicit_layers[fname] = layer
             if fname in self.metadata["functions"]:
                 self.metadata["functions"][fname]["layer"] = layer
@@ -446,6 +484,7 @@ class KnowledgeBase:
         enable_novelty_gate: bool = True,
         novelty_dup_threshold: float = 0.65,
         novelty_gate: Any = None,
+        candidate_audit_dir: str | None = None,
     ):
         """把"这一次成功完成任务的操作记录"蒸馏成一个可复用的 Python 技能函数，并合并进技能库。
 
@@ -533,6 +572,19 @@ class KnowledgeBase:
             feedback=feedback,
         )
 
+        probe = task.get("student_probe")
+        if probe is not None:
+            instructions += """
+Priority for this outer RL run: optimize the frozen Qwen student.
+The successful trajectory is the Teacher demonstration. Compare it to the
+student_probe on this exact train_explore task. Identify the missed constraint,
+the failing tool or missing operation, and explain how your executable fix
+addresses it. Qwen succeeding already is reason to return empty python_code.
+Only correct a caller contract without changing code if the student actually
+used that tool, lost reward and misunderstood a visible instruction or parameter.
+Explain the specific misuse. Never append usage logs or hardcode task details.
+If no reusable fix is justified, return empty python_code.
+"""
         # 诊断记录：每次尝试的代码、违规项、CoT 都存下来，最后返回给调用方落盘
         procedures_update_diagnostics = {
             "attempts": [],
@@ -551,6 +603,7 @@ class KnowledgeBase:
 
         # 质检重试循环：最多让模型重写 10 次，直到静态检查 + 边际增益去重门控全部通过
         updated_code = ""
+        malformed_count = 0
         while len(procedures_update_diagnostics["attempts"]) < 10:
             if len(procedures_update_diagnostics["attempts"]) > 0:
                 await aprint("Retrying...")
@@ -580,13 +633,22 @@ class KnowledgeBase:
                 *retry_messages,
             ]
             # 要求模型先写 step_by_step_reasoning 再写 python_code（CoT 结构化输出）
-            response = await lm(
-                prompt_msgs,
-                json_schema=J.cot_schema("python_code"),
-                key="update_knowledge_base",
-            )
-            if not isinstance(response, dict) or (
-                "python_code" not in response and "code" not in response
+            updated_code = ""
+            try:
+                response = await lm(
+                    prompt_msgs, json_schema=J.cot_schema("python_code"),
+                    key="update_knowledge_base",
+                )
+            except ValueError as exc:
+                from skillweaver.lm import MalformedModelJSON
+                if not isinstance(exc, (MalformedModelJSON, json.JSONDecodeError)) and not str(exc).startswith(
+                    "Model JSON response missing required schema keys:"
+                ):
+                    raise
+                response = None
+                await aprint(f"Teacher synthesis rejected: {exc}")
+            if not isinstance(response, dict) or not isinstance(
+                response.get("python_code", response.get("code")), str
             ):
                 missing_msg = (
                     "Your JSON response missed the required `python_code` field. "
@@ -599,6 +661,10 @@ class KnowledgeBase:
                         "cot": str(response.get("step_by_step_reasoning", "")) if isinstance(response, dict) else "",
                     }
                 )
+                malformed_count += 1
+                if malformed_count >= 2:
+                    await aprint("Skipping malformed Teacher candidate after correction.")
+                    break
                 continue
 
             raw_code = response.get("python_code")
@@ -639,6 +705,25 @@ class KnowledgeBase:
                     violations
                 )
                 continue
+
+            if probe is not None:
+                # Reject note-only patches before novelty/replay, even in mixed batches.
+                unchanged = unsupported_doc_edits(self.code, updated_code, probe)
+                if unchanged:
+                    procedures_update_diagnostics["attempts"][-1]["violations"].append(
+                        f"Unchanged executable logic for {unchanged}. Remove these definitions "
+                        "or fix the Qwen failure. Empty python_code is allowed.")
+                    updated_code = ""
+                    if len(procedures_update_diagnostics["attempts"]) >= 3:
+                        break
+                    continue
+
+            if candidate_audit_dir is not None:
+                from pathlib import Path
+                audit = Path(candidate_audit_dir)
+                audit.mkdir(parents=True, exist_ok=True)
+                number = len(procedures_update_diagnostics['attempts'])
+                (audit / f'candidate_{number:03d}.py').write_text(updated_code, encoding='utf-8')
 
             # 2) 写时边际增益与去重门控（NoveltyGate：拦截寄生废壳与 S_dup >= 0.65 冗余分身，引导合并升级）
             if enable_novelty_gate and active_novelty_gate is not None:

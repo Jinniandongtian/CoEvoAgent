@@ -14,6 +14,7 @@ Generating trajectories with an exploration loop. This is a revision of the prio
 """
 
 from skillweaver.util.job_progress import JobProgress
+from skillweaver.retrieval.hybrid_router import SemanticModelUnavailableError, preflight_semantic_model
 import ast
 import copy
 from skillweaver.evolution.utility import SkillUtility, SkillTrace, UtilityConfig, active_trace
@@ -67,10 +68,21 @@ from skillweaver.knowledge_base.knowledge_base import (
     KnowledgeBase,
     load_knowledge_base,
 )
-from skillweaver.lm import LM
+from skillweaver.lm import LM, MalformedModelJSON
 from skillweaver.templates import generate_practice_args, propose_skill_templ
 from skillweaver.util import J
 from skillweaver.util.perfmon import monitor
+
+
+async def _drain_exploration_batch(coroutines):
+    tasks = [asyncio.create_task(item) for item in coroutines]
+    try:
+        return await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
 
 
 def _extract_named_async_function(code: str, skill_name: str) -> str | None:
@@ -567,6 +579,7 @@ async def _run_explore_iteration(
     novelty_gate: NoveltyGate | None = None,
     webshop_curriculum: WebShopTrainCurriculum | None = None,
     skill_utility: SkillUtility | None = None,
+    fail_on_runtime_error: bool = False,
 ):
     await aprint("Iteration:", iteration)
 
@@ -603,6 +616,14 @@ async def _run_explore_iteration(
                 "curriculum_task_id": curriculum_spec.task_id,
                 "curriculum_split": curriculum_spec.split,
             }
+            probe = getattr(webshop_curriculum, "student_evidence", {}).get(curriculum_spec.task_id)
+            if probe is not None:
+                task["student_probe"] = probe
+                task["task"] += (
+                    "\nFrozen Qwen attempt on this task (observations only): "
+                    + json.dumps(probe) +
+                    "\nDemonstrate how to avoid the student's failure. Verify the missed constraints."
+                )
             meta = {
                 "source": "webshop_train_curriculum",
                 "stage": curriculum_spec.stage,
@@ -781,6 +802,7 @@ async def _run_explore_iteration(
                         enforce_quality_gates=enable_ast_quality_gate,
                         enable_novelty_gate=enable_novelty_gate,
                         novelty_gate=novelty_gate,
+                        candidate_audit_dir=f"{iter_dir}/synthesis_candidates",
                     )
                     with open(f"{iter_dir}/kb_update_diagnostics.json", "w") as f:
                         json.dump(update_diagnostics, f, indent=2)
@@ -847,13 +869,18 @@ async def _run_explore_iteration(
                                     else:
                                         replay_args = {}
                                     replay_setup_code = ""
-                                    if infer_skill_layer(node, versioned_store.records) == "atomic" and "page.goto(" not in fn_src:
+                                    page_local = (
+                                        infer_skill_layer(node, versioned_store.records) == "atomic"
+                                        or any(line.strip().lower().startswith(("precondition:", "preconditions:"))
+                                               for line in (ast.get_docstring(node) or "").splitlines())
+                                    )
+                                    if page_local and "page.goto(" not in fn_src:
                                         setup_result = await agent_lm(
                                             [{"role": "user", "content":
-                                              "Create a reproducible browser setup for this page-local primitive. "
+                                              "Create a reproducible browser setup for this page-local skill. "
                                               "Return setup_code containing only async def setup(page). "
                                               "Navigate from the site home to the required page and establish its preconditions. "
-                                              "Use only Playwright and already Verified skills, never the primitive under test. "
+                                              "Use only Playwright and already Verified skills, never the skill under test. "
                                               f"Site: {base_url}\nPrimitive:\n{fn_src}\nArguments: {replay_args!r}\n"
                                               f"Verified skills:\n{versioned_store.export_code()}\n"
                                               f"Successful trajectory:\n{_extract_trajectory_hint(actions)}"}],
@@ -862,7 +889,7 @@ async def _run_explore_iteration(
                                         )
                                         replay_setup_code = setup_result["setup_code"]
                                         if not replay_setup_code.strip():
-                                            raise ValueError("Page-local primitives require replay setup.")
+                                            raise ValueError("Page-local skills require replay setup.")
                                         setup_tree = ast.parse(replay_setup_code)
                                         if len(setup_tree.body) != 1 or not isinstance(setup_tree.body[0], ast.AsyncFunctionDef):
                                             raise ValueError("Replay setup must contain one async function.")
@@ -949,7 +976,12 @@ async def _run_explore_iteration(
 
         with open(f"{iter_dir}/error.txt", "w") as f:
             f.write(traceback.format_exc())
-        if task["type"] == "explore" and negative_ledger is not None:
+        if isinstance(e, MalformedModelJSON):
+            await aprint("Skipping iteration after model JSON retries; keeping KB snapshot.")
+        elif fail_on_runtime_error or isinstance(e, SemanticModelUnavailableError):
+            # No NegativeLedger or Bandit penalty for a broken environment/API.
+            raise
+        elif task["type"] == "explore" and negative_ledger is not None:
             async with knowledge_base.lock:
                 entry = negative_ledger.record(
                     iteration=iteration,
@@ -1063,10 +1095,12 @@ async def explore(
     initial_versioned_store: VersionedSkillStore | None = None,
     warm_start_kb_prefix: str | None = None,
     webshop_train_curriculum: bool = False,
+    custom_webshop_curriculum: WebShopTrainCurriculum | None = None,
     curriculum_seed: int = 42,
     utility_check_every: int = 5,
     utility_validation_size: int = 15,
     utility_config_path: str | None = None,
+    fail_on_runtime_error: bool = False,
 ):
     """SkillWeaver 自进化主入口：并行跑 N 轮「探索/测试 -> 裁判 -> 更新技能库」。
 
@@ -1096,6 +1130,8 @@ async def explore(
         allow_retrieval_module: 探索时是否允许调用检索模块查询已有技能。
         num_workers: 并行 worker 数，即同时打开的浏览器数量。
     """
+    if enable_novelty_gate:
+        await asyncio.to_thread(preflight_semantic_model)
     os.makedirs(store_dir, exist_ok=True)
     with open(store_dir + "/explore_params.json", "w") as f:
         json.dump(
@@ -1134,8 +1170,10 @@ async def explore(
     shared_novelty_gate = (
         NoveltyGate(dup_threshold=novelty_dup_threshold) if enable_novelty_gate else None
     )
-    shared_webshop_curriculum: WebShopTrainCurriculum | None = None
-    if webshop_train_curriculum:
+    shared_webshop_curriculum: WebShopTrainCurriculum | None = custom_webshop_curriculum
+    if shared_webshop_curriculum is not None:
+        shared_webshop_curriculum.save_audit(store_dir)
+    elif webshop_train_curriculum:
         shared_webshop_curriculum = WebShopTrainCurriculum.from_server(
             base_urls[0], seed=curriculum_seed
         )
@@ -1227,6 +1265,7 @@ async def explore(
                     novelty_gate=shared_novelty_gate,
                     webshop_curriculum=shared_webshop_curriculum,
                     skill_utility=skill_utility,
+                    fail_on_runtime_error=fail_on_runtime_error,
                 )
             finally:
                 # 无论成功失败都要归还 worker，否则后续轮次会拿不到浏览器
@@ -1255,7 +1294,7 @@ async def explore(
 
             batch_size = utility_check_every if skill_utility is not None else max(1, iterations)
             for offset in range(0, iterations, batch_size):
-                await asyncio.gather(*[
+                await _drain_exploration_batch([
                     _find_worker_and_run_iteration()
                     for _ in range(min(batch_size, iterations - offset))
                 ])
@@ -1322,6 +1361,7 @@ def cli(
     enable_novelty_gate: bool = True,
     novelty_dup_threshold: float = 0.65,
     webshop_train_curriculum: bool = False,
+    custom_webshop_curriculum: WebShopTrainCurriculum | None = None,
     curriculum_seed: int = 42,
     utility_check_every: int = 5,
     utility_validation_size: int = 15,

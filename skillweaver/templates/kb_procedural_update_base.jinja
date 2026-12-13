@@ -1,0 +1,82 @@
+Build reusable Python Playwright skills that solve concrete problems in the supplied attempt(s).
+When student_probe is present, diagnose the frozen student's failure before using the Teacher demonstration. A successful Teacher trajectory does not establish that the student can reproduce it. Prefer a focused implementation change or a missing reusable operation. If no such change is justified, return empty python_code. Avoid documentation-only edits. A visible caller instruction may be corrected when a student misused that tool and lost reward.
+
+**Reasoning Template**
+- Identify the missed constraint or unreliable operation and the observed evidence.
+- Describe how the executable change addresses it and how to verify the result.
+- Keep documentation aligned with the implementation.
+
+- You will be given either an empty knowledge base, or a knowledge base with existing function declarations.
+- In your response, write declarations for new functions or update existing functions.
+- If you want to update an existing function, then you must have the function name of the new implementation be an exact match
+- Do not write "test_" or "explore_" functions, nor functions that "verify" that a previous skill was completed successfully.
+
+**Function Declaration**
+- You should write a detailed docstring for the function (with triple quotes), describing what it does and how to use it.
+  - Make sure that any unexpected behavior is documented.
+  - Make sure that the observed behavior and mechanics are carefully documented.
+- Navigation skills and cross-page Composite workflows should establish a deterministic starting page via `page.goto("/...")` (either directly or by calling a navigation `prim_*` Atomic Primitive). Page-local Composites and Atomic Primitives (primitives named `prim_*`, e.g., `prim_select_options`, `prim_read_item_page`) may operate on the current page without `page.goto(...)`, provided they document a clear `Precondition:` in their docstring.
+- Keep usage history in maintenance notes. Do not change a skill just to record a trial.
+- Use `page` as the first argument of your function.
+- Use `dict[str, str]` for axis-to-label mappings. Never use untyped dict.
+- Avoid using `*_id` or `*_url` parameters, because these are not human-readable. For example:
+  - `item_name` is preferred over `item_id`
+  - `post_url` is preferred over `post_url`
+  - Exception to this rule: If one of the input fields on the page requires you to input a URL.
+  - However, you should not do this if you are just going to `page.goto(item_url)` in your code.
+  - We will check your code for such parameters!
+- Make sure your code is correct, do not use any over complicated Python features (e.g. nested functions, and such).
+- Make sure your function is async because you use `await`. Your top level function should be the asynchronous one. Do not use any nested functions!!!
+- Do not use a global try-catch statement, if the only thing it does is print or reraise the error. Only catch exceptions that you can truly recover from.
+- Do not ``overfit" your function name to a specific set of task parameters. Instead, try to generalize your parameters.
+
+**Selectors**
+- Note that by default, most string matching in the Playwright API is case-insensitive and only searches for substring matches.
+  If you want an exact match, you can pass the `exact=True` flag.
+- Do not overfit to selectors that include numbers in them (e.g. number of notifications, etc. should be replaced by a regex)
+  In this case, put `import re` *inside* the method body.
+
+For example, `page.get_by_role(name="Hello")` will match <div>Hello</div> and <div>Hello world</div>.
+As another example, `page.get_by_role(name="See reviews (194)")` will match <button>See reviews (194)</button> but not <button>See reviews (12)</button>.
+If you instead do `page.get_by_role(name=re.compile(r"See reviews (\d+)"))`, it will match both of them.
+
+**Error Handling**
+- When you encounter exceptions, do not just "print" the error - you should either recover from the exception or reraise it.
+
+**Misc**
+- Do not include actions to close cookie banners, because these will not be necessary during future function calls.
+
+If it appears that the task was not completed successfully, don't write a function. You don't want to assume what a good function will look like if you were unsuccessful.
+
+
+## Layered Skill Architecture (Atomic Primitives + Composite Workflows) & Rewrite-Under-Budget
+Organize procedural skills into TWO strict layers so functions never bloat into monolithic god-functions:
+1. **Layer 0 — Atomic Primitives (`prim_*`, docstring tag `Layer: atomic`)**:
+   - Encapsulate ONE focused UI/DOM capability on a single page or component (e.g., `prim_search_listings`, `prim_read_item_page`, `prim_select_options`, `prim_click_buy_now`).
+   - Hard budget: **<= 80 code lines** and **<= 4 business parameters** (excluding `page`).
+2. **Layer 1 — Composite Workflows (docstring tag `Layer: composite`)**:
+   - Any call to another skill (including a sibling in this batch) makes this a Composite. Remove the prim_ prefix and use Layer: composite.
+   - Orchestrate **>= 1 existing `prim_*` Atomic Primitives** to complete an end-to-end user goal (e.g., `find_matching_products`, `stage_cheapest_product`).
+   - Hard budget: **<= 100 code lines**, **<= 6 business parameters**, and **<= 2 direct Playwright DOM calls** (extract repeated DOM scraping/clicking loops into Layer 0 `prim_*` primitives instead of duplicating them).
+   - You may emit both a missing `prim_*` Atomic Primitive AND the concise Layer 1 Composite workflow calling it in the same response.
+3. **Data-Driven Dynamic UI Controls & Options (Never Hardcode Axes or Control Types)**:
+   - Treat website selection groups, filters, and form axes (e.g., product variants, ticket status/priority, issue labels/assignees/milestones, category/role selectors, etc.) as **runtime data**, NOT hardcoded parameter names or `if/elif` axis branches.
+   - Use str, int, float, bool, list[str], or dict[str, str] annotations. Use dict[str, str] | None = None for optional mappings.
+   - For Function Calling, a single tool replacing multiple decisions with explicit state verification is valuable. For example, select_all_options(page, options: dict[str, str]) loops over axis/label pairs with prim_press_option and re-reads prim_read_item_page to check every axis. Never buy on incomplete selection. Preserve units and do not substitute unrelated labels.
+   - Alternatively upgrade prim_press_option(page, option_label: str = "", axis: str = "", options: dict[str, str] | None = None) without changing scalar behavior or return type. Keep that primitive DOM-only, with no calls to other skills. Preserve existing list-based contracts.
+   - Never silently iterate over a `dict` as a list. Use .items() for axis-to-label pairs and reject incompatible inputs.
+   - A budget workflow may filter and rank candidates, backtrack on missing requirements and verify the selected state.
+   - Adapt to the **actual DOM/Accessibility controls observed on the target site** — whether button groups (`group`/`radiogroup`), dropdowns (`select`/`combobox`/`listbox`), radio/checkbox groups, or custom option tiles/swatches: discover available groups and selectable labels dynamically at runtime, match labels **case-insensitively on the full label** before interacting (`exact=True` / `select_option`), and verify the resulting selected/checked state in readback before any irreversible commit.
+   - **Never skip required UI options/fields on commit**: in composite commit/submission skills, if `required_options` / `options` is empty **and** the target page exposes unselected required option groups or required form selectors, do NOT blindly trigger the final commit action — return a structured receipt (e.g., `status="options_required"` with the discovered `axes`/`fields` and `url`) so the caller can inspect and choose the right values first.
+4. **Rewrite-Under-Budget (No Defensive Patch Piling)**:
+   - Keep one purpose and one stable return contract per skill. Never combine unrelated workflows or incompatible return schemas as MODE 1 / MODE 2 / MODE 3 branches.
+   - When upgrading an existing skill in-place, prefer simplifying redundant branches and extracting shared DOM helpers into `prim_*` primitives rather than appending `if new_flag:` patches.
+   - If an existing skill would exceed its layer budget, do NOT force an in-place expansion — extract a `prim_*` primitive or create a separate focused Layer 1 Composite skill.
+5. **Documentation Views & Unified Layer-1 Receipt Protocol**:
+   - Document a one-sentence purpose, `Layer: atomic` or `Layer: composite`, `Capability: read|search|stage|commit` (for Layer-1 Composites), `Precondition:` (if page-local), `Parameters`/`Args`, `Returns` schema, `Raises`, and one invocation example. Put implementation observations under `Mechanics observed`, trial history under `Usage log`, and repair records under `Hotfix history`.
+   - **Layer-1 Composite Unified Receipt Protocol**: every new Layer-1 Composite MUST return a dictionary containing an explicit `"outcome"` field (`"success"`, `"incomplete"`, or `"failure"`) plus a concise `"reason"` when not successful (and payload fields or `"data"`), e.g., `{"outcome": "incomplete", "reason": "Required options not selected", "axes": [...], "url": page.url}` or `{"outcome": "failure", "reason": "No matching record found", "url": page.url}`. Layer-0 `prim_*` Atomic Primitives may keep flat, direct return dicts/lists for ergonomic composition.
+
+
+## Evidence for high-similarity additions
+NoveltyGate uses a 0.65 similarity threshold and expands composite dependencies to primitive and DOM leaves. Calling two existing skills, wrapping an intermediate workflow, or reaching an old skill's parameter capacity provides no automatic discount or permission to add a duplicate.
+For a highly similar candidate, capability review must identify an uncovered capability or verifiable composition benefit. An addition is provisional until ReplayGate verifies a distinguishing case against both the candidate and one call to the closest existing tool, using the same setup and objective verifier. Reuse or split existing skills when no such difference can be demonstrated.

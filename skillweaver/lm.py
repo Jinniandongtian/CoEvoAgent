@@ -31,6 +31,10 @@ HF_QWEN_MODEL = "Qwen/Qwen2.5-Coder-7B-Instruct"
 HF_QWEN35_MODEL = "Qwen/Qwen3.5-9B:deepinfra"
 
 
+class MalformedModelJSON(ValueError):
+    """Model output failed parsing or schema validation, not a transport error."""
+
+
 class LocalModelResponseError(RuntimeError):
     """A local backend response cannot satisfy the requested execution protocol."""
 
@@ -73,14 +77,14 @@ def _parse_json_lenient(raw_text: str) -> Any:
             lines = lines[:-1]
         text = "\n".join(lines).strip()
     try:
-        return json.loads(text)
+        return json.loads(text, strict=False)
     except json.JSONDecodeError:
         # 若首段是合法 JSON 对象但后面多了 Extra data，用 raw_decode 安全提取首个完整 JSON 对象
         start = text.find("{")
         if start == -1:
             start = text.find("[")
         if start != -1:
-            obj, _ = json.JSONDecoder().raw_decode(text[start:])
+            obj, _ = json.JSONDecoder(strict=False).raw_decode(text[start:])
             return obj
         raise
 
@@ -392,16 +396,21 @@ async def completion_openai(
             if msg.content is None:
                 await aioconsole.aprint("msg.content was None. msg:", msg)
 
+            if msg.content is None and (json_mode or json_schema is not None):
+                raise MalformedModelJSON("Empty model JSON response")
             assert msg.content is not None
 
             if json_mode or json_schema is not None:
-                parsed = _parse_json_lenient(msg.content)
+                try:
+                    parsed = _parse_json_lenient(msg.content)
+                except json.JSONDecodeError as exc:
+                    raise MalformedModelJSON(f"Invalid model JSON: {exc}") from exc
                 # 校验 json_schema 中声明的 required 字段，若模型偶发漏键则触发内置重试，杜绝下游 KeyError
                 if isinstance(json_schema, dict):
                     req_keys = (json_schema.get("schema") or {}).get("required") or []
                     if req_keys and (not isinstance(parsed, dict) or any(k not in parsed for k in req_keys)):
                         missing = [k for k in req_keys if not isinstance(parsed, dict) or k not in parsed]
-                        raise ValueError(f"Model JSON response missing required schema keys: {missing}")
+                        raise MalformedModelJSON(f"Model JSON response missing required schema keys: {missing}")
                 return parsed
             else:
                 return msg.content

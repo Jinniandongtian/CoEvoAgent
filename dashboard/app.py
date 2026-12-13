@@ -29,10 +29,15 @@ from pydantic import BaseModel, Field
 from dashboard.data_loader import (
     LOGS_DIR,
     PROJECT_ROOT,
+    RL_REPORTS_DIR,
     list_eval_runs,
     list_explore_runs,
     list_healed_kbs,
+    list_rl_runs,
     load_explore_run,
+    load_rl_rollout_detail,
+    load_rl_round_groups,
+    load_rl_run,
     load_tasks,
     load_trajectory,
     safe_resolve_log_path,
@@ -719,3 +724,64 @@ def api_jobs_start(req: StartJobRequest):
         return job_manager.start("attempt", cmd)
 
     raise HTTPException(status_code=400, detail="Unsupported job type")
+
+
+# ==============================================================================
+# 4. RL 实验监控与远程日志轻量同步
+# ==============================================================================
+@app.get("/api/rl/runs")
+def api_rl_runs():
+    return {"runs": list_rl_runs()}
+
+
+@app.get("/api/rl/runs/{run_name}")
+def api_rl_run_detail(run_name: str):
+    name = _validate_safe_dir_name(run_name, "run_name")
+    data = load_rl_run(name)
+    if data is None:
+        raise HTTPException(status_code=404, detail=f"RL run '{name}' not found")
+    return data
+
+
+@app.get("/api/rl/runs/{run_name}/rounds/{round_id}")
+def api_rl_round_groups(run_name: str, round_id: int):
+    name = _validate_safe_dir_name(run_name, "run_name")
+    if round_id < 0 or round_id > 9999:
+        raise HTTPException(status_code=400, detail="Invalid round_id")
+    data = load_rl_round_groups(name, round_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail=f"Round {round_id} rollouts not found")
+    return data
+
+
+@app.get("/api/rl/runs/{run_name}/rounds/{round_id}/rollout")
+def api_rl_rollout_detail(
+    run_name: str,
+    round_id: int,
+    task_id: str = Query(...),
+    sample: int = Query(..., ge=0, le=100),
+):
+    name = _validate_safe_dir_name(run_name, "run_name")
+    tid = _validate_safe_dir_name(task_id, "task_id")
+    data = load_rl_rollout_detail(name, round_id, tid, sample)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Rollout detail not found")
+    return data
+
+
+@app.post("/api/rl/sync-remote")
+def api_rl_sync_remote(
+    include_images: bool = Query(False),
+    server: Literal["autodl", "youyun"] = Query("autodl"),
+):
+    """从所选训练机增量拉取 RL 日志，不下载模型权重。"""
+    from dashboard.remote_sync import sync_rl_logs
+    try:
+        return sync_rl_logs(PROJECT_ROOT, LOGS_DIR, RL_REPORTS_DIR,
+                            server=server, include_images=include_images)
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=404, detail="远程机器配置文件不存在") from error
+    except (ValueError, TypeError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error

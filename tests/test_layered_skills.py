@@ -676,7 +676,7 @@ class TestCallerBudgetOptionBlindGateAndTrainCurriculum(unittest.TestCase):
         self.assertNotIn("| args:", buy_line)
 
     def test_synthesis_template_hardens_option_contract_rules(self):
-        tpl = Path("skillweaver/templates/kb_procedural_update_base.md").read_text(encoding="utf-8")
+        tpl = Path("skillweaver/templates/kb_procedural_update_base.jinja").read_text(encoding="utf-8")
         self.assertIn("Never silently iterate over a `dict` as a list", tpl)
         self.assertIn("Never skip required UI options/fields on commit", tpl)
         self.assertIn("options_required", tpl)

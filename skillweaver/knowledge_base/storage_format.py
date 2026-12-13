@@ -29,5 +29,11 @@ def validate_library_metadata(code: str, metadata: dict) -> None:
             raise ValueError(f"Invalid dependencies for skill '{name}'.")
         if entry["dependencies"] != extract_skill_dependencies(sources[name], names):
             raise ValueError(f"Dependency metadata does not match skill '{name}'.")
-        if entry["layer"] != infer_skill_layer(sources[name], names):
+        # Frozen KBs pin their declared tool layer. New submissions are checked
+        # separately for naming and dependency conflicts before admission.
+        inferred = infer_skill_layer(sources[name], names)
+        if entry["layer"] != inferred and not (
+            entry["layer"] == "atomic" and entry["dependencies"]
+            and infer_skill_layer(sources[name]) == "atomic" and name.startswith("prim_")
+        ):
             raise ValueError(f"Layer metadata does not match skill '{name}'.")
